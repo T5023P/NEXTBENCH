@@ -12,7 +12,7 @@ exchange books, notes, uniforms, and more within a trusted campus ecosystem. Org
 
 | Component | Stack |
 | --- | --- |
-| Android app (this repo) | Kotlin, Jetpack Compose, MVVM/UDF, Hilt, Coroutines/Flow, Gradle 8.9, AGP 8.7.3, Kotlin 2.0.21, JDK 21 |
+| Android app (this repo) | Kotlin 2.0.21, Jetpack Compose, MVVM/UDF, Hilt, Coroutines/Flow, Gradle 8.14.3, AGP 8.10.1, JDK 21, target API 36 |
 | Website/backend (`nextbench-1`) | React 19 + TypeScript + Vite, Tailwind, Firebase Web SDK; Vercel hosting; `api/verify.ts` serverless endpoint |
 | Firebase | Auth (email OTP, Google, and optional email/password sign-in on Android), Firestore, Cloud Storage, Cloud Functions (`default` codebase in `nextbench-1/functions` and `android-push` in this repo's `functions-android/`), FCM |
 | Media | Cloudinary for general media (posts, products, chat attachments, avatars, voice, files); **private Firebase Storage** for verification evidence and organization registration documents |

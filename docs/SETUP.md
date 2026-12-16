@@ -2,6 +2,10 @@
 
 ## 1. Local Android configuration
 
+Install Android SDK Platform 36. The app targets Android 16 for
+[Google Play submissions](https://support.google.com/googleplay/android-developer/answer/11926878)
+and still supports Android 8.0 (API 26) and later. Use the included Gradle wrapper.
+
 Copy `local.properties.example` to `local.properties`. Keep the Android SDK path written by Android Studio and add:
 
 ```properties
@@ -66,4 +70,5 @@ missing. Never commit the keystore, passwords, or `app/google-services.json`.
 ./gradlew test assembleDebug
 ```
 
-Use JDK 17. Android Studio's embedded JDK is also supported when it is version 17 or newer and compatible with the configured Android Gradle Plugin.
+Use JDK 17 or a compatible Android Studio JDK. On an Android 16 device, check the
+login form with the keyboard open, back navigation, and system bar insets.

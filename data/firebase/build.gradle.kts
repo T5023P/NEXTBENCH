@@ -27,7 +27,7 @@ fun quoted(value: String): String = "\"${value.replace("\\", "\\\\").replace("\"
 
 android {
     namespace = "com.nextbench.data.firebase"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 26
