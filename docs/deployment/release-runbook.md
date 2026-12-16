@@ -361,8 +361,8 @@ what closes the exposure.
 `requestAccountDeletion` requires `auth_time` within 5 minutes, which is the correct guard for an
 irreversible action. But `auth_time` is the *original* sign-in time — a forced ID-token refresh
 (`getIdToken(true)`) does **not** update it, and no silent refresh does either; that is what makes it
-usable as a recent-auth signal. Since this product signs in with email OTP / custom tokens (and
-Google), there is no silent reauthentication available.
+usable as a recent-auth signal. Users sign in again with email OTP, Google or, on Android,
+their existing password. The app does not save passwords to reauthenticate silently.
 
 That used to be a dead end on both clients. It is now an explicit, completable flow:
 

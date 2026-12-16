@@ -14,7 +14,7 @@ exchange books, notes, uniforms, and more within a trusted campus ecosystem. Org
 | --- | --- |
 | Android app (this repo) | Kotlin, Jetpack Compose, MVVM/UDF, Hilt, Coroutines/Flow, Gradle 8.9, AGP 8.7.3, Kotlin 2.0.21, JDK 21 |
 | Website/backend (`nextbench-1`) | React 19 + TypeScript + Vite, Tailwind, Firebase Web SDK; Vercel hosting; `api/verify.ts` serverless endpoint |
-| Firebase | Auth (email OTP + Google), Firestore, Cloud Storage, Cloud Functions (`default` codebase in `nextbench-1/functions`; separate `android-push` codebase in this repo's `functions-android/`), FCM |
+| Firebase | Auth (email OTP, Google, and optional email/password sign-in on Android), Firestore, Cloud Storage, Cloud Functions (`default` codebase in `nextbench-1/functions` and `android-push` in this repo's `functions-android/`), FCM |
 | Media | Cloudinary for general media (posts, products, chat attachments, avatars, voice, files); **private Firebase Storage** for verification evidence and organization registration documents |
 
 ### Architectural boundaries (do not cross)
@@ -92,7 +92,7 @@ access, or product decisions:
 | Release signing / AAB / Play upload | Keystore + Play Console access |
 | Play Console Data Safety answers | Play Console; inventory prepared in `docs/play/data-safety-inventory.md` |
 | Public privacy policy + account-deletion URLs | Domain/production deploy; routes exist (`/privacy`, `/delete-account`) |
-| Reviewer/demo account | Product decision; no bypass was built |
+| Reviewer/demo account | Set up a verified demo profile and reusable password using the [reviewer instructions](play/release-readiness.md#3-reviewer--demo-access). |
 
 ## E. Security and data handling notes
 

@@ -32,7 +32,7 @@ FATAL dialog, or the process disappearing from `dumpsys activity top`).
 |---|------|----------|---------------|
 | 1 | Fresh install | Install succeeds; no immediate crash on first process start | Install-time or init crash (Google-services init, Hilt graph) |
 | 2 | App launch | Splash → sign-in/welcome renders; no white screen hang | Application/Activity crash, theme or Compose init failure |
-| 3 | Sign in (email OTP + Google) | OTP arrives; sign-in lands on home; Google popup completes | Firebase Auth path crash, OTP screen state crash |
+| 3 | Sign in with email OTP, Google and a password | OTP and Google work on separate test accounts. On the verified demo account, tap You → Use password → enter email and password → Sign in. Open Create and Chats, sign out and repeat without OTP. | Sign-in fails, a previous code reappears, or the demo account needs extra verification |
 | 4 | Home/feed loading | Feed renders with content or empty state | Firestore query crash, null field in `UserData` mapping |
 | 5 | Open another user's profile | Public profile renders (name, school/city, posts) | Cross-user read path, blocked/blocked-by state crash |
 | 6 | Chat list | Conversations render with previews | Message preview mapping crash |

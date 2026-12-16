@@ -24,6 +24,10 @@ location, contacts, calendar, SMS, call-log, or advertising-ID permission.
 
 ## Data collected
 
+Android offers optional password sign-in for existing accounts. The app passes
+the password directly to Firebase Authentication and keeps it out of Firestore,
+logs and saved instance state. Password setup and reset use the account email.
+
 | Data type (Play category) | What exactly | Purpose | Where it lives | Shared with |
 | --- | --- | --- | --- | --- |
 | Personal info → Email | sign-in email | App functionality; account management | Firebase Auth; `users/{uid}.email` | Firebase (Google) |

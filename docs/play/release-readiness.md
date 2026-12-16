@@ -33,38 +33,29 @@ or changed. Every console interaction is NOT VERIFIED.**
 
 ## 3. Reviewer / demo access
 
-Sign-in facts from source:
+### Team setup
 
-- Email sign-in is **passwordless OTP**: `sendAuthOtpEmail` mails a 6-digit code
-  (`functions/src/index.ts`), and `verifyAuthOtpEmail` signs the user in with a
-  custom token (or a rotated password). A Play reviewer cannot receive that OTP, so
-  **an email-OTP account cannot be handed over as reviewer credentials.**
-- Google Sign-In exists (`signInWithGoogleIdToken`) but `AuthRepository` throws
-  `NoProfileException` and signs out when no profile document exists, so a
-  reviewer's own Google account cannot get in either.
-- Reaching Create, Messages, clubs, and wishlist additionally requires a
-  **verified** account (`AuthGate`; `isVerified()` in rules).
+1. Sign up with a dedicated team email and the normal one-time code (OTP) so
+   NextBench creates the profile. Have an admin approve the demo profile through
+   the usual verification process. Keep it non-admin and use only demo content
+   with no private data.
+2. Sign out. Tap **You** → **Use password**, enter the demo email and tap
+   **Set or reset password**. Follow the Firebase reset link in the team inbox
+   to set a unique password. Use password sign-in for this account from now on.
+   The OTP fallback can rotate the password and invalidate the review credentials.
+3. Test the instructions below on a fresh install. Sign out and repeat with
+   the same credentials. Confirm **Create** and **Chats** open without another
+   verification step.
+4. Enter the demo email and password in Play Console's **App access** fields.
+   Keep credentials out of the repository. See [Google Play's app access
+   guidance](https://support.google.com/googleplay/android-developer/answer/15748846).
 
-Therefore reviewer access needs a **seeded, pre-verified demo account plus
-credentials the reviewer can actually use** — an operations/product action, not a
-code change:
+### Instructions for Play Console
 
-1. Create a demo account through the normal signup path, or create the Auth user
-   directly in the console.
-2. Seed it with visible content: at least one post, one product listing, one story,
-   one club, one conversation.
-3. Mark it verified the supported way — through the admin panel / admin token
-   (`verificationStatus: 'approved'`, `verified: true`). Do **not** add a
-   verification bypass, a hardcoded admin flag, or a debug back door to the app;
-   the 2026 AGENTS.md rules forbid mobile admin surfaces and insecure bypasses.
-4. Give the reviewer working credentials. Because email sign-in is OTP-based, the
-   practical route is a Google account the team owns and can share, with the demo
-   profile already created against it.
-5. Note the demo account in Play Console's review instructions, including which
-   areas need a verified account.
-
-This step is **PRODUCT DECISION / ops**, not engineering: no source change is
-required, and no source change is safe.
+> Finish the welcome screens and tap **You** in the bottom bar.
+> Tap **Use password**, enter the supplied email and password, then tap **Sign in**.
+> No email code or Google account is needed. The demo account is verified.
+> Tap **Create** to start a post or **Chats** to view conversations.
 
 ## 4. Deployment commands still required
 
