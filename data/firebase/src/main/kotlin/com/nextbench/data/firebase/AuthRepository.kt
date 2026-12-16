@@ -1,8 +1,11 @@
 package com.nextbench.data.firebase
 
 import android.net.Uri
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FieldValue
@@ -171,8 +174,7 @@ class AuthRepository @Inject constructor(
 
     suspend fun sendOtp(email: String): AuthResult<Unit> = authResult {
         ensureConfigured()
-        require(email.isValidEmail()) { "Please enter a valid email address." }
-        functions.sendAuthOtpEmail(email.normalizedEmail())
+        functions.sendAuthOtpEmail(validatedEmail(email))
         Unit
     }
 
@@ -186,22 +188,47 @@ class AuthRepository @Inject constructor(
             otpVerificationPayload(email, otp, signupData),
         )
         val session = signInFromResponse(response)
-        if (signupData == null && !refs.user(session.firebaseUser.uid).get().await().exists()) {
-            auth.signOut()
-            throw NoProfileException()
-        }
+        if (signupData == null) requireExistingProfile(session.firebaseUser)
         session
+    }
+
+    suspend fun signInWithPassword(email: String, password: String): AuthResult<AuthSession> =
+        authResult(::passwordAuthFailure) {
+            ensureConfigured()
+            val address = validatedEmail(email)
+            require(password.isNotEmpty()) { "Enter your password." }
+            val result = auth.signInWithEmailAndPassword(address, password).await()
+            val user = checkNotNull(result.user)
+            requireExistingProfile(user)
+            AuthSession(user, isNewUser = false)
+        }
+
+    suspend fun sendPasswordReset(email: String): AuthResult<Unit> = authResult(::passwordAuthFailure) {
+        ensureConfigured()
+        try {
+            auth.sendPasswordResetEmail(validatedEmail(email)).await()
+        } catch (_: FirebaseAuthInvalidUserException) {
+            // Give the same response even on projects without email enumeration protection.
+        }
+        Unit
     }
 
     suspend fun signInWithGoogleIdToken(idToken: String): AuthResult<AuthSession> = authResult {
         ensureConfigured()
         val result = googleAuth(idToken)
         val firebaseUser = requireNotNull(result.user) { "Google sign-in did not return a user." }
-        if (!refs.user(firebaseUser.uid).get().await().exists()) {
-            auth.signOut()
-            throw NoProfileException()
-        }
+        requireExistingProfile(firebaseUser)
         AuthSession(firebaseUser, result.additionalUserInfo?.isNewUser == true)
+    }
+
+    private suspend fun requireExistingProfile(user: FirebaseUser) {
+        try {
+            if (!refs.user(user.uid).get().await().exists()) throw NoProfileException()
+        } catch (error: Exception) {
+            // Firebase has already persisted the login. Don't leave a failed login signed in.
+            if (auth.currentUser?.uid == user.uid) auth.signOut()
+            throw error
+        }
     }
 
     suspend fun signUpStudentWithGoogleIdToken(
@@ -495,10 +522,10 @@ internal fun otpVerificationPayload(
     signupData: StudentSignupData?,
 ): Map<String, Any?> {
     val digits = otp.filter(Char::isDigit)
-    require(email.isValidEmail()) { "Please enter a valid email address." }
+    val address = validatedEmail(email)
     require(digits.length == 6) { "Enter the 6-digit code." }
     return buildMap {
-        put("email", email.normalizedEmail())
+        put("email", address)
         put("otp", digits)
         if (signupData != null) {
             require(signupData.name.trim().length >= 2) { "Enter your full name." }
@@ -520,10 +547,30 @@ internal fun otpVerificationPayload(
 /** How long a best-effort presence write may delay an otherwise local sign-out. */
 private const val PresenceWriteTimeoutMillis = 3_500L
 
-private suspend fun <T> authResult(block: suspend () -> T): AuthResult<T> = try {
+private suspend fun <T> authResult(
+    mapError: (Exception) -> AuthFailure = { it.toAuthFailure() },
+    block: suspend () -> T,
+): AuthResult<T> = try {
     AuthResult.Success(block())
 } catch (error: Exception) {
-    AuthResult.Failure(error.toAuthFailure())
+    AuthResult.Failure(mapError(error))
+}
+
+private fun passwordAuthFailure(error: Exception): AuthFailure = when (error) {
+    is IllegalArgumentException, is FirebaseConfigurationException, is NoProfileException -> error.toAuthFailure()
+    is FirebaseNetworkException -> AuthFailure(AuthFailureKind.Network, "Check your connection and try again.")
+    is FirebaseTooManyRequestsException ->
+        AuthFailure(AuthFailureKind.RateLimited, "Too many attempts. Wait a few minutes and try again.")
+    else -> passwordFailureForCode((error as? FirebaseAuthException)?.errorCode)
+}
+
+internal fun passwordFailureForCode(code: String?): AuthFailure = when (code) {
+    "ERROR_INVALID_CREDENTIAL", "ERROR_INVALID_LOGIN_CREDENTIALS", "ERROR_WRONG_PASSWORD",
+    "ERROR_USER_DISABLED", "ERROR_USER_NOT_FOUND", "ERROR_INVALID_EMAIL" ->
+        AuthFailure(AuthFailureKind.Validation, "Check your email and password and try again.")
+    "ERROR_OPERATION_NOT_ALLOWED" ->
+        AuthFailure(AuthFailureKind.Configuration, "Password sign-in is unavailable. Use a one-time code.")
+    else -> AuthFailure(AuthFailureKind.Unknown, "Could not continue. Please try again.")
 }
 
 private fun Exception.toAuthFailure(): AuthFailure {
@@ -616,13 +663,16 @@ internal class RecentAuthRequiredException : IllegalStateException(
     "Please sign in again to continue deleting your account.",
 )
 
-private fun String.normalizedEmail(): String = trim().lowercase()
+internal fun validatedEmail(email: String): String {
+    val address = email.trim().lowercase()
+    require(EmailPattern.matches(address)) { "Please enter a valid email address." }
+    return address
+}
 
-private fun String.isValidEmail(): Boolean =
-    Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(normalizedEmail())
+private val EmailPattern = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
 
 private class NoProfileException : IllegalStateException(
-    "No NextBench profile exists for this Google account. Sign up first.",
+    "No NextBench profile exists for this account. Sign up first.",
 )
 
 private class FirebaseConfigurationException : IllegalStateException(

@@ -8,6 +8,30 @@ import org.junit.Test
 class AuthRepositoryContractTest {
 
     @Test
+    fun passwordSignInAndResetUseTheSameAddressAsOtp() {
+        val email = " ADA+play@Example.COM "
+        assertEquals("ada+play@example.com", validatedEmail(email))
+        assertEquals(otpVerificationPayload(email, "123456", null)["email"], validatedEmail(email))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun passwordRequestsRejectMalformedEmail() {
+        validatedEmail("ada @example.com")
+    }
+
+    @Test
+    fun failedCredentialsDoNotRevealWhichEmailsHaveAccounts() {
+        val failure = passwordFailureForCode("ERROR_WRONG_PASSWORD")
+        assertEquals(AuthFailureKind.Validation, failure.kind)
+        assertEquals(failure, passwordFailureForCode("ERROR_USER_NOT_FOUND"))
+        assertEquals(failure, passwordFailureForCode("ERROR_USER_DISABLED"))
+        assertEquals(failure, passwordFailureForCode("ERROR_INVALID_CREDENTIAL"))
+        assertEquals(failure, passwordFailureForCode("ERROR_INVALID_LOGIN_CREDENTIALS"))
+        assertEquals(AuthFailureKind.Configuration, passwordFailureForCode("ERROR_OPERATION_NOT_ALLOWED").kind)
+        assertEquals(AuthFailureKind.Unknown, passwordFailureForCode(null).kind)
+    }
+
+    @Test
     fun loginPayloadMatchesCallableContract() {
         val payload = otpVerificationPayload(" ADA@Example.COM ", "12 34 56", null)
 

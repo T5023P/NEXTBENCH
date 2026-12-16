@@ -72,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,6 +116,7 @@ fun AuthScreen(
         GoogleCredentialHelper(CredentialManager.create(context))
     }
     var credentialPickerOpen by remember { mutableStateOf(false) }
+    val busy = state.busy || credentialPickerOpen
 
     LaunchedEffect(initialMode) {
         authViewModel.setMode(initialMode)
@@ -142,6 +144,7 @@ fun AuthScreen(
     }
 
     fun closeAuth() {
+        if (busy) return
         if (state.step == AuthStep.Otp) {
             authViewModel.backToEmail()
             return
@@ -149,6 +152,7 @@ fun AuthScreen(
 
         // Backing out of sign-in abandons the deletion for now; clearing the intent keeps it
         // from reopening the delete sheet after some later, unrelated sign-in.
+        authViewModel.backToEmail()
         authViewModel.clearPendingDeletion()
 
         val destination = authExitDestination(
@@ -164,7 +168,7 @@ fun AuthScreen(
 
     fun openGooglePicker() {
         if (state.mode == OtpMode.Signup && !authViewModel.validateSignupDetails()) return
-        if (credentialPickerOpen || state.isLoading || state.isGoogleLoading) return
+        if (busy) return
         scope.launch {
             credentialPickerOpen = true
             try {
@@ -197,7 +201,7 @@ fun AuthScreen(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            AuthTopBar(onClose = ::closeAuth)
+            AuthTopBar(enabled = !busy, onClose = ::closeAuth)
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -248,6 +252,7 @@ fun AuthScreen(
 
                         AnimatedContent(
                             targetState = state.step,
+                            contentKey = { it == AuthStep.Otp },
                             transitionSpec = {
                                 if (targetState == AuthStep.Otp) {
                                     (fadeIn(NbMotion.interactionTween()) +
@@ -268,7 +273,7 @@ fun AuthScreen(
                             label = "authStep",
                         ) { step ->
                             when (step) {
-                                AuthStep.Email -> AuthDetailsStep(
+                                AuthStep.Email, AuthStep.Password -> AuthDetailsStep(
                                     state = state,
                                     credentialPickerOpen = credentialPickerOpen,
                                     onEmailChange = authViewModel::setEmail,
@@ -278,6 +283,11 @@ fun AuthScreen(
                                     onReferralChange = authViewModel::setReferralCode,
                                     onTermsChange = authViewModel::setTermsAccepted,
                                     onSendOtp = authViewModel::sendOtp,
+                                    onUsePassword = authViewModel::usePassword,
+                                    onUseCode = authViewModel::backToEmail,
+                                    onPasswordEdited = authViewModel::onPasswordEdited,
+                                    onPasswordLogin = authViewModel::signInWithPassword,
+                                    onPasswordReset = authViewModel::sendPasswordReset,
                                     onGoogle = ::openGooglePicker,
                                     onTerms = { navController.navigate(NbRoute.Terms.path) },
                                     onPrivacy = { navController.navigate(NbRoute.Privacy.path) },
@@ -297,6 +307,7 @@ fun AuthScreen(
                         Spacer(Modifier.height(NbDimens.space32))
                         AuthFooter(
                             mode = state.mode,
+                            enabled = !busy,
                             onSwitchMode = {
                                 val route = if (state.mode == OtpMode.Login) {
                                     NbRoute.Signup.path
@@ -317,7 +328,7 @@ fun AuthScreen(
 }
 
 @Composable
-private fun AuthTopBar(onClose: () -> Unit) {
+private fun AuthTopBar(enabled: Boolean, onClose: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -333,7 +344,7 @@ private fun AuthTopBar(onClose: () -> Unit) {
             color = NbTheme.colors.ink,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onClose) {
+        IconButton(onClick = onClose, enabled = enabled) {
             Icon(
                 imageVector = NbIcons.Close,
                 contentDescription = "Close authentication",
@@ -389,7 +400,7 @@ private fun AuthHeader(mode: OtpMode) {
 }
 
 @Composable
-private fun AuthDetailsStep(
+internal fun AuthDetailsStep(
     state: AuthUiState,
     credentialPickerOpen: Boolean,
     onEmailChange: (String) -> Unit,
@@ -399,12 +410,27 @@ private fun AuthDetailsStep(
     onReferralChange: (String) -> Unit,
     onTermsChange: (Boolean) -> Unit,
     onSendOtp: () -> Unit,
+    onUsePassword: () -> Unit,
+    onUseCode: () -> Unit,
+    onPasswordEdited: () -> Unit,
+    onPasswordLogin: (String) -> Unit,
+    onPasswordReset: () -> Unit,
     onGoogle: () -> Unit,
     onTerms: () -> Unit,
     onPrivacy: () -> Unit,
 ) {
     val isSignup = state.mode == OtpMode.Signup
-    val busy = state.isLoading || state.isGoogleLoading || credentialPickerOpen
+    val usePassword = !isSignup && state.step == AuthStep.Password
+    val busy = state.busy || credentialPickerOpen
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Keep the secret out of the activity-scoped ViewModel and saved instance state.
+    var password by remember(usePassword) { mutableStateOf("") }
+    val canSubmit = !busy && state.email.isNotBlank() && (!usePassword || password.isNotEmpty())
+    fun submit() {
+        if (!canSubmit) return
+        keyboard?.hide()
+        if (usePassword) onPasswordLogin(password) else onSendOtp()
+    }
     var manualSchool by rememberSaveable(isSignup) { mutableStateOf(false) }
     val knownSchool = state.schools.firstOrNull {
         it.name.equals(state.school.trim(), ignoreCase = true)
@@ -486,13 +512,31 @@ private fun AuthDetailsStep(
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Email,
-                imeAction = if (isSignup) ImeAction.Next else ImeAction.Done,
+                imeAction = if (isSignup || usePassword) ImeAction.Next else ImeAction.Done,
             ),
             keyboardActions = KeyboardActions(
-                onDone = { if (!isSignup) onSendOtp() },
+                onDone = { if (!isSignup && !usePassword) submit() },
             ),
             leadingIcon = { AuthFieldIcon(NbIcons.Mail) },
         )
+
+        if (usePassword) {
+            PasswordField(
+                password = password,
+                onValueChange = {
+                    password = it
+                    onPasswordEdited()
+                },
+                enabled = !busy,
+                onSubmit = ::submit,
+                resetState = state.passwordReset,
+                canReset = state.canUsePassword && !busy,
+                onReset = {
+                    keyboard?.hide()
+                    onPasswordReset()
+                },
+            )
+        }
 
         if (isSignup) {
             NbTextField(
@@ -517,14 +561,28 @@ private fun AuthDetailsStep(
         }
 
         NbButton(
-            text = if (isSignup) "Send verification code" else "Send one-time code",
-            onClick = onSendOtp,
-            enabled = state.email.isNotBlank() && !busy,
+            text = when {
+                isSignup -> "Send verification code"
+                usePassword -> "Sign in"
+                else -> "Send one-time code"
+            },
+            onClick = ::submit,
+            enabled = canSubmit,
             loading = state.isLoading,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
         )
+
+        if (!isSignup) {
+            TextButton(
+                onClick = if (usePassword) onUseCode else onUsePassword,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (usePassword) "Use one-time code" else "Use password")
+            }
+        }
 
         AuthDivider()
 
@@ -533,6 +591,56 @@ private fun AuthDetailsStep(
             enabled = !busy,
             onClick = onGoogle,
         )
+    }
+}
+
+@Composable
+private fun PasswordField(
+    password: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    onSubmit: () -> Unit,
+    resetState: PasswordResetState,
+    canReset: Boolean,
+    onReset: () -> Unit,
+) {
+    var visible by remember { mutableStateOf(false) }
+    Column(horizontalAlignment = Alignment.End) {
+        NbTextField(
+            value = password,
+            onValueChange = onValueChange,
+            label = "Password",
+            placeholder = "Enter your password",
+            enabled = enabled,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+            leadingIcon = { AuthFieldIcon(NbIcons.Shield) },
+            trailingIcon = {
+                TextButton(
+                    onClick = { visible = !visible },
+                    enabled = enabled,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.semantics {
+                        contentDescription = if (visible) "Hide password" else "Show password"
+                    },
+                ) {
+                    Text(if (visible) "Hide" else "Show")
+                }
+            },
+        )
+        if (resetState == PasswordResetState.Requested) {
+            Text(
+                text = "If this email has an account, check your inbox for a link to set your password.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NbTheme.colors.inkMuted,
+                modifier = Modifier.padding(top = NbDimens.space8),
+            )
+        } else {
+            TextButton(onClick = onReset, enabled = canReset, contentPadding = PaddingValues(0.dp)) {
+                Text(if (resetState == PasswordResetState.Sending) "Sending link…" else "Set or reset password")
+            }
+        }
     }
 }
 
@@ -1106,6 +1214,7 @@ private fun AccountNotFoundCard(onCreateAccount: () -> Unit) {
 @Composable
 private fun AuthFooter(
     mode: OtpMode,
+    enabled: Boolean,
     onSwitchMode: () -> Unit,
     onOrganizationSignup: () -> Unit,
 ) {
@@ -1119,14 +1228,14 @@ private fun AuthFooter(
                 style = MaterialTheme.typography.bodySmall,
                 color = NbTheme.colors.inkMuted,
             )
-            TextButton(onClick = onSwitchMode) {
+            TextButton(onClick = onSwitchMode, enabled = enabled) {
                 Text(if (mode == OtpMode.Login) "Create account" else "Sign in")
             }
         }
         if (mode == OtpMode.Signup) {
             HorizontalDivider(color = NbTheme.colors.border)
             Spacer(Modifier.height(NbDimens.space16))
-            TextButton(onClick = onOrganizationSignup) {
+            TextButton(onClick = onOrganizationSignup, enabled = enabled) {
                 Icon(
                     imageVector = NbIcons.Building,
                     contentDescription = null,

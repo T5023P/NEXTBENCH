@@ -27,7 +27,9 @@ import javax.inject.Inject
 
 enum class OtpMode { Login, Signup }
 
-enum class AuthStep { Email, Otp }
+enum class AuthStep { Email, Password, Otp }
+
+enum class PasswordResetState { Idle, Sending, Requested }
 
 data class AuthUiState(
     val step: AuthStep = AuthStep.Email,
@@ -42,12 +44,30 @@ data class AuthUiState(
     val schools: List<School> = emptyList(),
     val isLoading: Boolean = false,
     val isGoogleLoading: Boolean = false,
+    val passwordReset: PasswordResetState = PasswordResetState.Idle,
     val canResend: Boolean = false,
     val otpRequestId: Int = 0,
     val error: AuthFailure? = null,
     val accountNotFound: Boolean = false,
     val completedSession: AuthSession? = null,
-)
+) {
+    val busy: Boolean
+        get() = isLoading || isGoogleLoading || passwordReset == PasswordResetState.Sending || completedSession != null
+
+    val canUsePassword: Boolean
+        get() = mode == OtpMode.Login && step == AuthStep.Password && !busy && email.isNotBlank()
+
+    internal fun changeStep(next: AuthStep): AuthUiState = copy(
+        step = next,
+        otp = "",
+        canResend = false,
+        error = null,
+        accountNotFound = false,
+        passwordReset = PasswordResetState.Idle,
+    )
+
+    internal fun afterAuthentication(): AuthUiState = AuthUiState(mode = mode, schools = schools)
+}
 
 data class SignOutUiState(
     val isLoading: Boolean = false,
@@ -150,27 +170,22 @@ class AuthViewModel @Inject constructor(
     }
 
     fun setMode(mode: OtpMode) = _state.update {
-        if (it.mode == mode) {
-            it.copy(error = null, accountNotFound = false, completedSession = null)
-        } else {
-            it.copy(
-                mode = mode,
-                step = AuthStep.Email,
-                otp = "",
-                error = null,
-                accountNotFound = false,
-                completedSession = null,
-            )
-        }
+        if (it.mode == mode || it.busy) it else it.changeStep(AuthStep.Email).copy(mode = mode)
     }
-    fun setEmail(value: String) = _state.update { it.copy(email = value, error = null, accountNotFound = false) }
+    fun setEmail(value: String) = _state.update {
+        it.copy(email = value, error = null, accountNotFound = false, passwordReset = PasswordResetState.Idle)
+    }
     fun setOtp(value: String) = _state.update { it.copy(otp = value.filter(Char::isDigit).take(6), error = null) }
     fun setName(value: String) = _state.update { it.copy(name = value, error = null) }
     fun setSchool(value: String) = _state.update { it.copy(school = value, error = null) }
     fun setCity(value: String) = _state.update { it.copy(city = value, error = null) }
     fun setReferralCode(value: String) = _state.update { it.copy(referralCode = value.uppercase(), error = null) }
     fun setTermsAccepted(value: Boolean) = _state.update { it.copy(termsAccepted = value, error = null) }
-    fun backToEmail() = _state.update { it.copy(step = AuthStep.Email, otp = "", error = null, canResend = false) }
+    fun backToEmail() = _state.update { if (it.busy) it else it.changeStep(AuthStep.Email) }
+    fun usePassword() = _state.update {
+        if (!it.busy && it.mode == OtpMode.Login) it.changeStep(AuthStep.Password) else it
+    }
+    fun onPasswordEdited() = _state.update { it.copy(error = null, accountNotFound = false) }
     fun enableResend() = _state.update { it.copy(canResend = true) }
 
     suspend fun setPresence(uid: String, online: Boolean) {
@@ -185,7 +200,7 @@ class AuthViewModel @Inject constructor(
 
     fun sendOtp() {
         val snapshot = state.value
-        if (snapshot.isLoading || snapshot.isGoogleLoading) return
+        if (snapshot.busy || snapshot.step == AuthStep.Password) return
         if (snapshot.mode == OtpMode.Signup) {
             val failure = signupFailure(snapshot)
             if (failure != null) {
@@ -212,45 +227,64 @@ class AuthViewModel @Inject constructor(
 
     fun verifyOtp() {
         val snapshot = state.value
-        if (snapshot.otp.length != 6 || snapshot.isLoading || snapshot.isGoogleLoading) return
+        if (snapshot.step != AuthStep.Otp || snapshot.otp.length != 6 || snapshot.busy) return
         _state.update { it.copy(isLoading = true, error = null, accountNotFound = false) }
         viewModelScope.launch {
             val signup = if (snapshot.mode == OtpMode.Signup) {
                 StudentSignupData(snapshot.name, snapshot.school, snapshot.city, snapshot.referralCode)
             } else null
-            when (val result = repository.verifyOtp(snapshot.email, snapshot.otp, signup)) {
-                is AuthResult.Success -> _state.update { it.copy(isLoading = false, completedSession = result.data) }
+            finishAuthentication(repository.verifyOtp(snapshot.email, snapshot.otp, signup))
+        }
+    }
+
+    fun signInWithPassword(password: String) {
+        val snapshot = state.value
+        if (!snapshot.canUsePassword || password.isEmpty()) return
+        _state.update {
+            it.copy(isLoading = true, passwordReset = PasswordResetState.Idle, error = null, accountNotFound = false)
+        }
+        viewModelScope.launch {
+            finishAuthentication(repository.signInWithPassword(snapshot.email, password))
+        }
+    }
+
+    fun sendPasswordReset() {
+        val snapshot = state.value
+        if (!snapshot.canUsePassword || snapshot.passwordReset == PasswordResetState.Requested) return
+        _state.update { it.copy(passwordReset = PasswordResetState.Sending, error = null, accountNotFound = false) }
+        viewModelScope.launch {
+            when (val result = repository.sendPasswordReset(snapshot.email)) {
+                is AuthResult.Success -> _state.update { it.copy(passwordReset = PasswordResetState.Requested) }
                 is AuthResult.Failure -> _state.update {
-                    it.copy(
-                        isLoading = false,
-                        error = result.error,
-                        accountNotFound = result.error.kind == AuthFailureKind.NotFound,
-                    )
+                    it.copy(passwordReset = PasswordResetState.Idle, error = result.error)
                 }
             }
         }
     }
 
+    private fun finishAuthentication(result: AuthResult<AuthSession>) = _state.update {
+        when (result) {
+            is AuthResult.Success -> it.copy(isLoading = false, isGoogleLoading = false, completedSession = result.data)
+            is AuthResult.Failure -> it.copy(
+                isLoading = false,
+                isGoogleLoading = false,
+                error = result.error,
+                accountNotFound = result.error.kind == AuthFailureKind.NotFound,
+            )
+        }
+    }
+
     fun completeGoogleLogin(idToken: String) {
-        if (state.value.isLoading || state.value.isGoogleLoading) return
+        if (state.value.busy) return
         _state.update { it.copy(isGoogleLoading = true, error = null, accountNotFound = false) }
         viewModelScope.launch {
-            when (val result = repository.signInWithGoogleIdToken(idToken)) {
-                is AuthResult.Success -> _state.update { it.copy(isGoogleLoading = false, completedSession = result.data) }
-                is AuthResult.Failure -> _state.update {
-                    it.copy(
-                        isGoogleLoading = false,
-                        error = result.error,
-                        accountNotFound = result.error.kind == AuthFailureKind.NotFound,
-                    )
-                }
-            }
+            finishAuthentication(repository.signInWithGoogleIdToken(idToken))
         }
     }
 
     fun completeGoogleSignup(idToken: String) {
         val snapshot = state.value
-        if (snapshot.isLoading || snapshot.isGoogleLoading) return
+        if (snapshot.busy) return
         val failure = signupFailure(snapshot)
         if (failure != null) {
             _state.update { it.copy(error = failure) }
@@ -270,7 +304,7 @@ class AuthViewModel @Inject constructor(
         it.copy(isGoogleLoading = false, error = AuthFailure(AuthFailureKind.Unknown, message))
     }
 
-    fun clearCompletedSession() = _state.update { it.copy(completedSession = null) }
+    fun clearCompletedSession() = _state.update { it.afterAuthentication() }
 
     fun signOut() {
         if (signOutState.value.isLoading) return
