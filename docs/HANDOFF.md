@@ -1,21 +1,24 @@
 # NextBench Android — Engineering Handoff
 
-Status: **release candidate.** The major requested engineering work is implemented and tested in
-this repository and in the website/backend repository (`nextbench-1`). Nothing is deployed yet;
-deployment is a separate, credential-gated process — see §D.
+**Android release candidate · 1.0.0 · version code 3 · `com.nextbench.nb`**
+
+Use `com.nextbench.nb` for Play, Firebase and device commands. The former
+application ID, `com.nextbench.app`, remains the Kotlin namespace. See
+[Android setup](SETUP.md#2-firebase-android-app) for signing fingerprints and OAuth.
 
 ## A. Project overview
 
-**NextBench** is a verified student marketplace and campus community: students buy, sell, and
-exchange books, notes, uniforms, and more within a trusted campus ecosystem. Organizations
-(companies, schools, coaching centres, NGOs) can register and be verified separately.
+**NextBench** is a student marketplace and campus community. Students can
+buy, sell and exchange books, notes and uniforms. Student sign-in and
+registration give immediate access without a school check, ID card or selfie.
+School details are optional. Organizations register and undergo review separately.
 
 | Component | Stack |
 | --- | --- |
 | Android app (this repo) | Kotlin 2.0.21, Jetpack Compose, MVVM/UDF, Hilt, Coroutines/Flow, Gradle 8.14.3, AGP 8.10.1, JDK 21, target API 36 |
 | Website/backend (`nextbench-1`) | React 19 + TypeScript + Vite, Tailwind, Firebase Web SDK; Vercel hosting; `api/verify.ts` serverless endpoint |
 | Firebase | Auth (email OTP, Google, and optional email/password sign-in on Android), Firestore, Cloud Storage, Cloud Functions (`default` codebase in `nextbench-1/functions` and `android-push` in this repo's `functions-android/`), FCM |
-| Media | Cloudinary for general media (posts, products, chat attachments, avatars, voice, files); **private Firebase Storage** for verification evidence and organization registration documents |
+| Media | Cloudinary for general media (posts, products, chat attachments, avatars, voice, files), private Firebase Storage for organization registration documents and existing identity records |
 
 ### Architectural boundaries (do not cross)
 
@@ -31,10 +34,9 @@ exchange books, notes, uniforms, and more within a trusted campus ecosystem. Org
 
 ## B. Current engineering status
 
-The requested engineering work has been **implemented and tested**. Unit-test, lint, and build
-gates pass in both repositories (exact numbers in §F). Nothing here is deployed to production;
-the deployment steps and their prerequisites are in
-`docs/deployment/release-runbook.md`.
+Run the [device checks](phone-smoke-test.md) against the current build, including
+Google sign-in on an install from a Play test track. Check backend deployments
+separately against [the release runbook](deployment/release-runbook.md).
 
 ## C. Completed work
 
@@ -45,11 +47,11 @@ the deployment steps and their prerequisites are in
 - [x] **Blocking** — block repository, profile/chat/club enforcement, block-consistent
       notifications, club transcript filtering (client-side; rules cannot filter — see
       `docs/firestore-club-message-block-enforcement.md`).
-- [x] **Verification failure handling** — fail-closed status parsing, per-HTTP-class user copy,
-      transport-failure handling, no false "submitted" states.
+- [x] **Student access** — Android does not require a verified student profile.
+      Existing account restrictions, moderation and separate organization review still apply.
 - [x] **Privacy / presence** — hide-last-seen, chat privacy toggle, owner-only presence writes.
 - [x] **Block-aware notifications** — `functions-android` filtering with tests.
-- [x] **Identity document hardening** — ID card + selfie moved off the public profile document to
+- [x] **Website and legacy identity records** — ID card + selfie moved off the public profile document to
       owner-only Storage `identity/{uid}/**` + owner-only pointer
       `users/{uid}/private/verification`; admin access via short-lived signed URLs; legacy
       migration script; see `docs/security/identity-document-exposure.md` and
@@ -61,16 +63,17 @@ the deployment steps and their prerequisites are in
       objects; idempotent migration + separately scoped purge;
       see `docs/security/organization-document-hardening.md`.
 - [x] **Club consistency** — block-aware club messages, role-scoped club update rules.
-- [x] **Google sign-in reliability** — authorized-accounts-first credential request with a full
-      device account-picker fallback, so first-time and returning users both get an account list;
-      cancellation and provider-configuration failures get their own copy.
+- [x] **Google sign-in** — the login and registration buttons support first use
+      with acceptance of the terms. The dedicated Google account picker can
+      add accounts and reauthenticate users. An empty or unsupported request
+      triggers one unfiltered fallback. Dismissing the picker cancels the flow.
 - [x] **Search fetch fallback** — `searchDiscovery` remains the primary path; a missing/undeployed
       callable falls back to direct reads of the same `searchTokens` / `status` / `school` contract.
 - [x] **Feed refresh after publishing** — `FeedRefreshSignal` reloads the first feed page after a
       successful write, and post status now mirrors the website's moderation rule (clean text-only
       posts are `approved`; media posts stay `pending` for review).
-- [x] **Policy links** — Terms, Privacy Policy and Data Storage Policy open the website's real
-      routes (`/terms`, `/privacy`, `/transparency`) with an exact-host allowlist.
+- [x] **Policy screens** — Settings opens the same in-app Terms and Privacy text as signup.
+      Data Storage shows the storage, retention and security sections from the Android privacy policy.
 - [x] **Admin portal entry point** — settings entry that verifies the signed `admin` claim and then
       opens the website's existing `/admin` portal; no moderation UI in Android.
 - [x] **Post reporting** — the shared report sheet is reachable from post detail as well as profiles.
@@ -89,10 +92,10 @@ access, or product decisions:
 | Legacy migrations (identity + organization documents) | Admin credentials (`GOOGLE_APPLICATION_CREDENTIALS` or service-account env); runbook STEP 5–6 |
 | Cloudinary purge of pre-migration public originals | `CLOUDINARY_CLOUD_NAME`/`API_KEY`/`API_SECRET`; runbook STEP 7 (irreversible) |
 | `FIREBASE_STORAGE_BUCKET` confirmation for Functions + Vercel | Firebase/Vercel console; runbook §2 preconditions |
-| Release signing / AAB / Play upload | Keystore + Play Console access |
+| Release signing / AAB / Play upload | Use the `com.nextbench.nb` listing. Add the Play app signing certificate's SHA-1 and SHA-256 to Firebase when available. See [setup](SETUP.md#google-sign-in). |
 | Play Console Data Safety answers | Play Console; inventory prepared in `docs/play/data-safety-inventory.md` |
 | Public privacy policy + account-deletion URLs | Domain/production deploy; routes exist (`/privacy`, `/delete-account`) |
-| Reviewer/demo account | Set up a verified demo profile and reusable password using the [reviewer instructions](play/release-readiness.md#3-reviewer--demo-access). |
+| Reviewer/demo account | Set up an ordinary student profile and reusable password using the [reviewer instructions](play/release-readiness.md#3-reviewer--demo-access). |
 
 ## E. Security and data handling notes
 
@@ -111,9 +114,9 @@ Key architecture decisions a maintainer must not undo casually:
   functions use the Admin SDK server-side. Cloudinary keys are server-side only.
 - **Account deletion removes evidence** — `userStoragePrefixes(uid)` =
   `['identity/{uid}/', 'organization/{uid}/']` are deleted by the server-authoritative cascade.
-- **Third-party verification processing.** `api/verify.ts` sends verification images to Google
-  Gemini (via Hack Club proxy or the Generative Language API). This must be disclosed in the
-  privacy policy and Play Data Safety.
+- **Website verification processing.** `api/verify.ts` can send identity images to Google
+  Gemini. Review this separately for website and legacy data disclosures.
+  Android student registration does not collect those images.
 - **Legacy migration/purge still pending** (deployment step, not engineering): both one-time
   migrations are written and tested but have never run against the live project; the Cloudinary
   purges are separately scoped (`ids/` for identity, `org_documents/` for organization) and must be
@@ -121,7 +124,7 @@ Key architecture decisions a maintainer must not undo casually:
 
 ## F. Testing status
 
-Latest results from this working tree (all pass):
+Earlier test results are recorded below. Re-run these checks for version code 3.
 
 | Suite | Command | Result |
 | --- | --- | --- |

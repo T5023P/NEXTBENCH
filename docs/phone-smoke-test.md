@@ -3,10 +3,15 @@
 Focused, ~30-minute smoke test of the 20 highest-risk flows on a physical phone — not a QA audit.
 Goal: confirm the release candidate does not crash, and capture decisive evidence if it does.
 
-**APK:** `app/build/outputs/apk/debug/app-debug.apk` · package **`com.nextbench.app`** ·
-versionName `1.0.0` (versionCode 1)
+**APK** `app/build/outputs/apk/debug/app-debug.apk` · package **`com.nextbench.nb`** ·
+versionName `1.0.0` (versionCode 3)
 
 ## Setup
+
+Use a phone with Google Play services and a test Google account. Check the
+[Firebase fingerprints](SETUP.md#google-sign-in) for the build being installed.
+Repeat the sign-in checks with an install from a Play test track. Use a separate
+device or Android profile if the installed debug build has a different signature.
 
 ```bash
 adb devices                       # confirm the phone is attached and authorized
@@ -32,9 +37,9 @@ FATAL dialog, or the process disappearing from `dumpsys activity top`).
 |---|------|----------|---------------|
 | 1 | Fresh install | Install succeeds; no immediate crash on first process start | Install-time or init crash (Google-services init, Hilt graph) |
 | 2 | App launch | Splash → sign-in/welcome renders; no white screen hang | Application/Activity crash, theme or Compose init failure |
-| 3 | Sign in with email OTP, Google and a password | OTP and Google work on separate test accounts. On the verified demo account, tap You → Use password → enter email and password → Sign in. Open Create and Chats, sign out and repeat without OTP. | Sign-in fails, a previous code reappears, or the demo account needs extra verification |
+| 3 | Email registration, OTP and password | Register with an email code, accept the terms and leave school details empty. On the separate demo account, tap You → Use password → enter email and password → Sign in. Open Create and Chats, sign out and repeat without OTP. | School, student ID or selfie required, stale code shown, or password login asks for OTP |
 | 4 | Home/feed loading | Feed renders with content or empty state | Firestore query crash, null field in `UserData` mapping |
-| 5 | Open another user's profile | Public profile renders (name, school/city, posts) | Cross-user read path, blocked/blocked-by state crash |
+| 5 | Open another user's profile | Name and posts render with or without school and city details | Cross-user read path, blocked/blocked-by state crash |
 | 6 | Chat list | Conversations render with previews | Message preview mapping crash |
 | 7 | Open a chat | Transcript renders; composer focused | Room read, participant lookup crash |
 | 8 | Send a message | Message appears; Cloudinary upload works for image/file attachments | Write path, upload progress crash |
@@ -43,7 +48,7 @@ FATAL dialog, or the process disappearing from `dumpsys activity top`).
 | 11 | Block, then unblock | Blocked user disappears from feeds/chat; unblock restores | Block write/read crash, rules denial surfaced as crash |
 | 12 | Report a user / post / product | Sheet opens, submit succeeds, confirmation shown | Report-sheet state crash |
 | 13 | Privacy settings incl. hide-last-seen | Toggle persists; last-seen hidden from other account | Write denied (rules) or toggle not persisted |
-| 14 | Verification screens (if account allows) | Upload + submit completes or fails with readable message, never silent | File/URI handling crash |
+| 14 | Google sign-in and registration | On both screens, check the terms notice and tap Continue with Google. Dismiss the picker once, reopen it and select a fresh test account. Check that Create and Chats open immediately. Sign out and return with the same account. | Picker reopens after dismissal, eligible accounts are missing, first use requires an existing profile, or student verification appears |
 | 15 | Settings / profile edit | Name/about/city edit persists; profile picture uploads | Profile update path crash |
 | 16 | Account deletion entry point (use a THROWAWAY account) | Sheet opens; wrong confirmation refused; cancel exits cleanly | Deletion-sheet state crash |
 | 17 | Background → foreground | Return restores the same screen and state | Lifecycle crash, listener leak |
@@ -67,7 +72,7 @@ adb logcat -d -v time > nextbench-crash.txt
 
 # D. capture UI and package state
 adb shell dumpsys activity top > nextbench-activity-top.txt
-adb shell dumpsys package com.nextbench.app > nextbench-package.txt
+adb shell dumpsys package com.nextbench.nb > nextbench-package.txt
 ```
 
 Also note the **timestamp** and the **exact screen/action** from one second before the crash.

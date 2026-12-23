@@ -1,14 +1,16 @@
 # NextBench Android
 
-Native Android client for [NextBench](https://github.com/maryamfatimadesigns-ux/nextbench-1), the verified student marketplace and campus community.
+Native Android client for [NextBench](https://github.com/maryamfatimadesigns-ux/nextbench-1), a student marketplace and campus community.
 
-The website is the source of truth for product behavior, Firebase contracts, security rules, and business logic. The Android client uses native Compose interaction and presentation rather than copying the website layout.
+Students can use the app after sign-in or registration. School details are optional and the app does not ask for a student ID or selfie. Organization registration has a separate review.
+
+The app shares Firebase data and backend contracts with the website. Its Android application ID is `com.nextbench.nb` and its Kotlin namespace is `com.nextbench.app`.
 
 ## Build
 
 Requirements:
 
-- Android Studio with Android SDK 35
+- Android Studio with Android SDK 36
 - JDK 17
 
 For a configuration-free debug compile:
@@ -19,9 +21,9 @@ For a configuration-free debug compile:
 
 Firebase-backed features require the private project configuration described in [docs/SETUP.md](docs/SETUP.md).
 
-Release builds also require a locally configured release keystore. See the release
-signing section in [docs/SETUP.md](docs/SETUP.md); signing credentials and key files are
-ignored and must never be committed.
+Release builds also require a locally configured upload keystore. Follow the
+[signing and Google sign-in setup](docs/SETUP.md) before testing a Play build.
+Keep all signing credentials and key files out of Git.
 
 ## Modules
 

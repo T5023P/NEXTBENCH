@@ -22,13 +22,33 @@ Only client-safe identifiers belong in this file. Never place Cloudinary API sec
 
 ## 2. Firebase Android app
 
-In Firebase project `nextbench-a11ed`, use the Android application with package name `com.nextbench.app`. Download its `google-services.json` and place it at:
+In Firebase project `nextbench-a11ed`, select the Android app with package name
+**`com.nextbench.nb`** (version code 3). The previous application ID,
+`com.nextbench.app`, remains the Kotlin namespace. Android and
+[Google Play treat the new ID as a separate app](https://developer.android.com/build/configure-app-module#set-application-id).
+Use a separate listing if the old package has already been registered in Play.
 
-```text
-app/google-services.json
-```
+### Google sign-in
 
-The example JSON documents the expected shape but cannot replace the file downloaded from Firebase. Debug builds compile without it so UI work remains unblocked; Firebase-backed features report that configuration is unavailable. Release builds require it.
+1. Enable Google in Firebase Authentication. Confirm that email/password is
+   enabled for existing password users.
+2. Run `./gradlew :app:signingReport` to find the debug and locally signed
+   release certificate fingerprints. Register the SHA-1 and SHA-256 for each
+   build you test in Firebase under Project settings → Your apps → `com.nextbench.nb`.
+3. Once [Play App Signing](https://developers.google.com/android/guides/client-auth)
+   is available, open the Play Console **App signing** page for this package.
+   Add both SHA-1 and SHA-256 from **App signing key certificate** to the same
+   Android app in Firebase. Play signs distributed builds with that certificate.
+   The upload certificate alone only covers locally signed builds.
+4. Download the updated [Firebase configuration](https://firebase.google.com/docs/auth/android/google-signin)
+   to `app/google-services.json`. Check that the `com.nextbench.nb` client has a
+   web OAuth client ID (`client_type` 3). Remove any obsolete
+   `GOOGLE_WEB_CLIENT_ID` override from `local.properties`.
+5. Rebuild and test both Google buttons on a phone. Repeat with an install
+   from a Play test track to exercise the Play signing certificate.
+
+Debug builds can compile without the JSON file for UI work. Release builds
+and Firebase-backed features require the actual configuration from Firebase.
 
 Enable the same Firebase products used by the website:
 
@@ -50,9 +70,9 @@ firebase deploy --only functions:android-push
 
 ## 3. Release signing
 
-Debug builds do not need a signing key. Release APKs and AABs must be signed with the
-same keystore used for the Play Console application. Keep the keystore outside git and
-add these values to `local.properties` or the CI secret environment:
+Android Studio creates a debug keystore automatically. Sign release APKs and
+AABs with the upload key for `com.nextbench.nb`. Keep the keystore outside Git
+and supply the following settings in `local.properties` or the CI secret environment.
 
 ```properties
 RELEASE_STORE_FILE=/absolute/path/to/nextbench-release.jks
@@ -68,7 +88,12 @@ missing. Never commit the keystore, passwords, or `app/google-services.json`.
 
 ```bash
 ./gradlew test assembleDebug
+./gradlew :app:bundleRelease
 ```
+
+The signed bundle is written to `app/build/outputs/bundle/release/app-release.aab`.
+Follow the [reviewer setup](play/release-readiness.md#3-reviewer--demo-access)
+and [phone smoke test](phone-smoke-test.md) before release.
 
 Use JDK 17 or a compatible Android Studio JDK. On an Android 16 device, check the
 login form with the keyboard open, back navigation, and system bar insets.

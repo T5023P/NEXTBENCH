@@ -68,10 +68,9 @@ review items in [§6 Findings](#6-findings-that-affect-deployment) are accepted.
   exist in production yet, so a website deploy first would have every submission fail.
 - **Functions before the Android release**: the app calls `requestAccountDeletion`, which does not
   exist until this deploy (a call to a missing callable fails with `NOT_FOUND`).
-- **Website + `api/verify.ts` before the Android release**: the new app sends `idCardPath` /
-  `selfiePath`. The currently deployed endpoint only understands `idCardUrl` / `selfieUrl`, so a
-  new APK against the old endpoint would 400. The reverse direction is safe: the new endpoint still
-  accepts legacy URLs for one release.
+- **Website and legacy identity workflow**. Keep `api/verify.ts` compatible with website
+  clients and older apps submitting documents. Android version code 3 does not call this
+  endpoint during student registration or sign-in. Organization review remains separate.
 - **Firestore rules after the website**: the rules stop clients from writing `idCardUrl`/`selfieUrl`.
   The currently deployed website does write those fields on submit, so tightening first would break
   live verification submissions for the duration of the gap.
@@ -288,23 +287,25 @@ what closes the exposure.
 
 ### STEP 8 — Android release
 
+- Use the [Android setup guide](../SETUP.md) for Firebase and signing.
+  Target package `com.nextbench.nb`, version code 3. Play treats the previous
+  `com.nextbench.app` package as a different app.
 - **Command**
   ```bash
-  cd /f/nextbench
+  # Run from the Android repository root.
   export ANDROID_HOME="$LOCALAPPDATA/Android/Sdk"; export ANDROID_SDK_ROOT="$ANDROID_HOME"
   ./gradlew :data:firebase:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
-  # then the normal signed release/AAB + Play upload flow (still outstanding, see §7)
+  ./gradlew :app:bundleRelease
   ```
-- **Repository**: `/f/nextbench`
-- **Expected result**: BUILD SUCCESSFUL, APK at `app/build/outputs/apk/debug/app-debug.apk`.
-- **Depends on**: STEP 1 (identity uploads), STEP 2 (`requestAccountDeletion`), STEP 3 (path-based
-  `api/verify`). Shipping before those would break verification and account deletion.
+- Expect a debug APK at `app/build/outputs/apk/debug/app-debug.apk` and a signed
+  bundle at `app/build/outputs/bundle/release/app-release.aab`.
+- Confirm deployment of private organization storage rules (STEP 1) and
+  `requestAccountDeletion` (STEP 2). Test ordinary student access with an
+  account that has no school details or verification status.
 - **Recent-sign-in handling** (see [§6.1](#61-account-deletion-needs-a-fresh-sign-in--now-handled-not-a-dead-end-closed)):
   a user who has been signed in longer than 5 minutes must sign in again before the deletion is
-  accepted. The app explains this and returns them to the confirmation, so the flow completes
-  rather than dead-ends. Verified on a fresh install during post-deploy checks (STEP 10).
-- **Rollback**: halt the staged rollout in Play Console; the previous APK keeps working against the
-  tightened rules (it never writes identity fields except at submit time).
+  accepted. Verify the return to the confirmation screen on a fresh install (STEP 10).
+- **Rollback**. Halt the staged rollout for `com.nextbench.nb` in Play Console.
 
 ### STEP 9 — Android push functions (only if `functions-android` changed)
 
@@ -326,7 +327,11 @@ what closes the exposure.
 - [ ] A third signed-in account **cannot** download another user's `identity/**` object (attempt a
       direct Storage `getDownloadURL`/GET and expect denial).
 - [ ] `users/{uid}` for a fresh signup contains no `idCardUrl`/`selfieUrl`.
-- [ ] A new verification submission writes the pointer, and the review runs end to end.
+- [ ] A website identity submission writes the pointer and completes the review.
+- [ ] The Play app signing key's SHA-1 and SHA-256 appear under the Firebase
+      Android app `com.nextbench.nb`. Run the [phone smoke test](../phone-smoke-test.md)
+      with a Play test install. Check both Google buttons for first use and
+      returning users. No school or selfie check should appear.
 - [ ] A third signed-in account **cannot** download another organization's
       `organization/**` object, and `users/{uid}` for a fresh organization signup contains no
       `orgDocumentUrl`.
