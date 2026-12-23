@@ -1,61 +1,47 @@
 package com.nextbench.app.auth
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialOption
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.nextbench.app.BuildConfig
 
-/**
- * Google identity through the platform credential picker.
- *
- * The picker has two distinct modes and using the wrong one is why accounts could not be detected:
- *
- * 1. `filterByAuthorizedAccounts = true` lists the accounts this app already signed in with. This
- *    is the fast, reliable path for returning users and it is what the Credential Manager docs
- *    recommend trying first.
- * 2. If that list is empty (first-time sign-in, new device, or a consent state Google no longer
- *    holds) the platform throws [NoCredentialException]. Fall back to
- *    `filterByAuthorizedAccounts = false`, which lists every Google account on the device so a new
- *    user can still sign in.
- *
- * A single option cannot cover both cases: with the filter enabled, a new user sees "no accounts";
- * with it disabled, returning users lose the quick picker. Automatic selection is always disabled
- * so the user deliberately chooses the account rather than being silently signed into whichever
- * account Google picks.
- *
- * Cancellation is deliberately not caught here — [com.nextbench.app.auth.AuthScreen] treats
- * dismissing the picker as "not an error". Other failures propagate with their original type so the
- * screen can map them to actionable copy.
- */
+/** Shared by the Google buttons on the sign-in and registration screens. */
 class GoogleCredentialHelper(
     private val credentialManager: CredentialManager,
 ) {
     suspend fun getIdToken(context: Context): String {
-        require(BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) {
-            "Google sign-in is not configured for this build."
-        }
-        return try {
-            requestIdToken(context, filterByAuthorizedAccounts = true)
-        } catch (_: NoCredentialException) {
-            // No previously authorized account: show the full device account picker.
-            requestIdToken(context, filterByAuthorizedAccounts = false)
-        }
+        val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
+        if (clientId.isBlank()) throw MissingGoogleClientIdException()
+        val activity = context.requireActivity()
+        return pickGoogleAccount(
+            // A button request can add an account or reauthenticate one hidden by the bottom sheet.
+            button = { requestIdToken(activity, GetSignInWithGoogleOption.Builder(clientId).build()) },
+            allAccounts = {
+                val option = GetGoogleIdOption.Builder()
+                    .setServerClientId(clientId)
+                    .setFilterByAuthorizedAccounts(false)
+                    .setAutoSelectEnabled(false)
+                    .build()
+                requestIdToken(activity, option)
+            },
+        )
     }
 
-    private suspend fun requestIdToken(context: Context, filterByAuthorizedAccounts: Boolean): String {
-        val option = GetGoogleIdOption.Builder()
-            .setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
-            .setFilterByAuthorizedAccounts(filterByAuthorizedAccounts)
-            .setAutoSelectEnabled(false)
-            .build()
+    private suspend fun requestIdToken(activity: Activity, option: CredentialOption): String {
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(option)
             .build()
-        val credential = credentialManager.getCredential(context, request).credential
+        val credential = credentialManager.getCredential(activity, request).credential
         require(
             credential is CustomCredential &&
                 credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL,
@@ -63,5 +49,26 @@ class GoogleCredentialHelper(
             "Choose a Google account to continue."
         }
         return GoogleIdTokenCredential.createFrom(credential.data).idToken
+    }
+}
+
+private tailrec fun Context.requireActivity(): Activity = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.requireActivity()
+    else -> error("Google sign-in requires an Activity")
+}
+
+internal class MissingGoogleClientIdException : IllegalStateException()
+
+/** Try the unfiltered bottom sheet once if the provider cannot offer the button flow. */
+internal suspend fun pickGoogleAccount(
+    button: suspend () -> String,
+    allAccounts: suspend () -> String,
+): String = try {
+    button()
+} catch (error: GetCredentialException) {
+    when (error) {
+        is NoCredentialException, is GetCredentialUnsupportedException -> allAccounts()
+        else -> throw error // Includes cancellation. Never reopen a dismissed picker.
     }
 }

@@ -64,6 +64,7 @@ import com.nextbench.core.designsystem.NbToastState
 import com.nextbench.data.model.Club
 import com.nextbench.data.model.ClubType
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.schoolOrNull
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,7 +75,7 @@ fun ClubsScreen(
     viewModel: ClubsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val canCreateClub = user?.verified == true
+    val canCreateClub = !user?.uid.isNullOrBlank()
     LaunchedEffect(user?.uid) { viewModel.syncViewer(user) }
     LaunchedEffect(state.createdClubId) {
         val clubId = state.createdClubId ?: return@LaunchedEffect
@@ -162,7 +163,7 @@ private fun ClubsContent(
                             .size(46.dp)
                             .clip(CircleShape)
                             .background(if (canCreateClub) NbTheme.colors.brandTeal else NbTheme.colors.surfaceSoft)
-                            .semantics { contentDescription = if (canCreateClub) "Create club" else "Verify account to create a club" },
+                            .semantics { contentDescription = if (canCreateClub) "Create club" else "Sign in to create a club" },
                     ) {
                         Icon(NbIcons.Plus, contentDescription = null, tint = if (canCreateClub) androidx.compose.ui.graphics.Color.White else NbTheme.colors.inkFaint)
                     }
@@ -327,7 +328,7 @@ private fun DiscoverClubCard(club: Club, onJoin: () -> Unit) {
             ClubAvatar(club, size = 52.dp)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(NbDimens.space4)) {
                 Text(club.name.ifBlank { "Campus club" }, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = NbTheme.colors.ink, maxLines = 1)
-                Text(listOfNotNull(club.school.takeIf(String::isNotBlank), "${club.memberCount} members").joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted, maxLines = 1)
+                Text(listOfNotNull(club.school.schoolOrNull(), "${club.memberCount} members").joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted, maxLines = 1)
             }
             NbButton(text = "Join", onClick = onJoin, variant = NbButtonVariant.Secondary, modifier = Modifier)
         }

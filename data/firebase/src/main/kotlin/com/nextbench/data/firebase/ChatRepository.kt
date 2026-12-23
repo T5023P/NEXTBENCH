@@ -604,7 +604,6 @@ class ChatRepository @Inject constructor(
     suspend fun getOrCreateDirectRoom(viewer: UserData, otherUserId: String): Result<String> = runCatching {
         ensureConfigured()
         requireAuthenticated(viewer.uid)
-        require(viewer.verified) { "Verify your profile before sending direct messages." }
         require(otherUserId.isNotBlank() && otherUserId != viewer.uid) { "This conversation cannot be started." }
         require(!hasBlockRelationship(viewer.uid, listOf(otherUserId))) { "Cannot message this member." }
 

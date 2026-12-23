@@ -7,19 +7,8 @@ import org.junit.Test
 
 class NextBenchLinksTest {
     @Test
-    fun `policy links point at the website's real routes`() {
-        assertEquals("https://nextbench.in/terms", PolicyDocument.Terms.url())
-        assertEquals("https://nextbench.in/privacy", PolicyDocument.Privacy.url())
-        // The website's Transparency page is the data storage policy; /data-storage does not exist.
-        assertEquals("https://nextbench.in/transparency", PolicyDocument.DataStorage.url())
+    fun adminPortalTargetsTheTrustedWebsite() {
         assertEquals("https://nextbench.in/admin", adminPortalUrl())
-    }
-
-    @Test
-    fun `generated links are trusted`() {
-        PolicyDocument.entries.forEach { document ->
-            assertTrue(document.url(), isTrustedNextBenchUrl(document.url()))
-        }
         assertTrue(isTrustedNextBenchUrl(adminPortalUrl()))
     }
 

@@ -64,6 +64,8 @@ import com.nextbench.data.model.Club
 import com.nextbench.data.model.Post
 import com.nextbench.data.model.Product
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.cityOrNull
+import com.nextbench.data.model.schoolOrNull
 
 @Composable
 fun SearchScreen(
@@ -240,7 +242,7 @@ private fun DiscoveryResults(
             item(key = "trending_header") {
                 DiscoveryHeader(
                     title = "Trending now",
-                    subtitle = "What your campus is talking about",
+                    subtitle = "What students are talking about",
                 )
             }
             trending.take(4).forEachIndexed { index, post ->
@@ -279,7 +281,7 @@ private fun DiscoveryResults(
             item(key = "people_header") {
                 DiscoveryHeader(
                     title = "People to know",
-                    subtitle = "Recommended from your campus and city",
+                    subtitle = "Suggested profiles to explore",
                 )
             }
             item(key = "people_row") {
@@ -457,7 +459,7 @@ private fun DiscoveryPerson(user: UserData, onOpen: (String) -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = user.school.ifBlank { user.city.ifBlank { "NextBench" } },
+            text = user.school.schoolOrNull() ?: user.city.cityOrNull() ?: "NextBench",
             style = MaterialTheme.typography.labelSmall,
             color = NbTheme.colors.inkMuted,
             maxLines = 1,
@@ -587,7 +589,7 @@ private fun ClubRow(club: Club, onOpen: (String) -> Unit) {
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(NbDimens.space2)) {
             Text(club.name.ifBlank { "Campus club" }, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = NbTheme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(club.school.takeIf(String::isNotBlank), "${club.memberCount} members").joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(club.school.schoolOrNull(), "${club.memberCount} members").joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(NbIcons.ArrowRight, contentDescription = null, tint = NbTheme.colors.inkFaint)
     }
@@ -622,9 +624,9 @@ private fun PersonRow(user: UserData, onOpen: (String) -> Unit) {
             }
             Text(
                 text = listOfNotNull(
-                    user.username?.let { "@$it" },
-                    user.school.takeIf(String::isNotBlank),
-                ).joinToString("  ·  "),
+                    user.username?.takeIf(String::isNotBlank)?.let { "@$it" },
+                    user.school.schoolOrNull(),
+                ).joinToString("  ·  ").ifBlank { user.city.cityOrNull() ?: "NextBench" },
                 style = MaterialTheme.typography.bodySmall,
                 color = NbTheme.colors.inkMuted,
                 maxLines = 1,
@@ -671,7 +673,7 @@ private fun PostRow(post: Post, onOpen: (String) -> Unit) {
             )
             Text(
                 text = listOfNotNull(
-                    post.school.takeIf(String::isNotBlank),
+                    post.school.schoolOrNull(),
                     "${post.repliesCount} replies",
                 ).joinToString("  ·  "),
                 style = MaterialTheme.typography.labelSmall,

@@ -35,6 +35,36 @@ class PasswordFieldTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun signupOffersGoogleWithAnEmptyFormAndKeepsSchoolOptional() {
+        var googleAttempts = 0
+        var schoolLoads = 0
+        compose.setContent {
+            NbTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    AuthDetailsStep(
+                        state = AuthUiState(mode = OtpMode.Signup),
+                        credentialPickerOpen = false,
+                        onEmailChange = {}, onNameChange = {}, onSchoolChange = {}, onCityChange = {},
+                        onLoadSchools = { schoolLoads++ },
+                        onReferralChange = {}, onTermsChange = {}, onSendOtp = { error("Unexpected OTP") },
+                        onUsePassword = {}, onUseCode = {}, onPasswordEdited = {}, onPasswordLogin = {},
+                        onPasswordReset = {}, onGoogle = { googleAttempts++ }, onTerms = {}, onPrivacy = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Continue with Google").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(1, googleAttempts)
+            assertEquals(0, schoolLoads)
+        }
+        compose.onNodeWithText("Choose your institute").assertDoesNotExist()
+        compose.onNodeWithText("School or invite code (optional)").performScrollTo().performClick()
+        compose.onNodeWithText("Choose your institute").assertExists()
+        compose.runOnIdle { assertEquals(1, schoolLoads) }
+    }
+
+    @Test
     fun passwordIsMaskedAndBothSubmitActionsPreserveSpacesWithoutRequestingAnOtp() {
         val submissions = mutableListOf<String>()
         compose.setContent {
@@ -46,6 +76,7 @@ class PasswordFieldTest {
                         credentialPickerOpen = false,
                         onEmailChange = { state = state.copy(email = it) },
                         onNameChange = {},
+                        onLoadSchools = {},
                         onSchoolChange = {},
                         onCityChange = {},
                         onReferralChange = {},

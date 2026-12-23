@@ -23,6 +23,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.nextbench.app.admin.AdminPortalScreen
 import com.nextbench.app.auth.AuthGate
+import com.nextbench.app.auth.canResumeDeletion
 import com.nextbench.app.auth.AuthViewModel
 import com.nextbench.app.auth.requirementForRoute
 import com.nextbench.app.auth.AuthScreen
@@ -45,6 +46,7 @@ import com.nextbench.app.onboarding.OnboardingViewModel
 import com.nextbench.app.invite.InviteScreen
 import com.nextbench.app.legal.LegalDocument
 import com.nextbench.app.legal.LegalDocumentScreen
+import com.nextbench.app.links.PolicyDocument
 import com.nextbench.app.clubs.ClubChatScreen
 import com.nextbench.app.clubs.ClubJoinScreen
 import com.nextbench.app.clubs.ClubSettingsScreen
@@ -56,7 +58,6 @@ import com.nextbench.app.search.SearchScreen
 import com.nextbench.app.share.ShareTargetScreen
 import com.nextbench.data.firebase.SessionState
 import com.nextbench.app.ui.SplashScreen
-import com.nextbench.app.verification.VerificationScreen
 import com.nextbench.core.designsystem.NbMotion
 
 /**
@@ -105,7 +106,7 @@ fun NbNavHost(
     val session by authViewModel.session.collectAsStateWithLifecycle()
     val onboardingState by onboardingViewModel.state.collectAsStateWithLifecycle()
     // A deletion waiting on a fresh sign-in reopens its confirmation on the profile screen.
-    val deletionPending by authViewModel.pendingDeletion.collectAsStateWithLifecycle()
+    val pendingDeletionUid by authViewModel.pendingDeletionUid.collectAsStateWithLifecycle()
 
     NavHost(
         navController = navController,
@@ -160,9 +161,6 @@ fun NbNavHost(
                 onSignIn = {
                     navController.navigate(NbRoute.Login.path) { launchSingleTop = true }
                 },
-                onVerify = {
-                    navController.navigate(NbRoute.Verification.path) { launchSingleTop = true }
-                },
             )
         }
 
@@ -183,9 +181,6 @@ fun NbNavHost(
                 },
                 onSignIn = {
                     navController.navigate(NbRoute.Login.path) { launchSingleTop = true }
-                },
-                onVerify = {
-                    navController.navigate(NbRoute.Verification.path) { launchSingleTop = true }
                 },
             )
         }
@@ -289,13 +284,18 @@ fun NbNavHost(
                     onOpenInvite = {
                         navController.navigate(NbRoute.Invite.path) { launchSingleTop = true }
                     },
-                    onOpenVerification = {
-                        navController.navigate(NbRoute.Verification.path) { launchSingleTop = true }
-                    },
                     onOpenNotifications = {
                         navController.navigate(NbRoute.Notifications.path) { launchSingleTop = true }
                     },
                     onToggleTheme = onToggleTheme,
+                    onOpenPolicy = { policy ->
+                        val route = when (policy) {
+                            PolicyDocument.Terms -> NbRoute.Terms
+                            PolicyDocument.Privacy -> NbRoute.Privacy
+                            PolicyDocument.DataStorage -> NbRoute.DataStorage
+                        }
+                        navController.navigate(route.path) { launchSingleTop = true }
+                    },
                     onSignOut = authViewModel::signOut,
                     signOutLoading = signOutState.isLoading,
                     signOutError = signOutState.error?.message,
@@ -304,7 +304,9 @@ fun NbNavHost(
                     deleteAccountLoading = deleteAccountState.isLoading,
                     deleteAccountError = deleteAccountState.error?.message,
                     onDismissDeleteAccountError = authViewModel::clearDeleteAccountError,
-                    resumeDeletion = deletionPending,
+                    resumeDeletion = canResumeDeletion(
+                        pendingDeletionUid, (session as? SessionState.SignedIn)?.firebaseUser?.uid,
+                    ),
                     onDeleteAccountResumeDismissed = authViewModel::clearPendingDeletion,
                     onOpenAdminPortal = {
                         navController.navigate(NbRoute.Admin.path) { launchSingleTop = true }
@@ -418,9 +420,6 @@ fun NbNavHost(
                     onSignIn = {
                         navController.navigate(NbRoute.Login.path) { launchSingleTop = true }
                     },
-                    onVerify = {
-                        navController.navigate(NbRoute.Verification.path) { launchSingleTop = true }
-                    },
                 )
             }
         }
@@ -447,9 +446,6 @@ fun NbNavHost(
                 },
                 onSignIn = {
                     navController.navigate(NbRoute.Login.path) { launchSingleTop = true }
-                },
-                onVerify = {
-                    navController.navigate(NbRoute.Verification.path) { launchSingleTop = true }
                 },
             )
         }
@@ -598,27 +594,16 @@ fun NbNavHost(
                     }
                 },
                 onRegistered = {
-                    navController.navigate(NbRoute.Verification.path) {
-                        popUpTo(NbRoute.OrgSignup.path) { inclusive = true }
+                    navController.navigate(NbRoute.Feed.path) {
+                        popUpTo(NbRoute.Feed.path) { inclusive = false }
                         launchSingleTop = true
                     }
                 },
             )
         }
-        composable(NbRoute.Verification.path) {
-            GuardedDestination(navController, NbRoute.Verification.path, authViewModel) {
-                val userData = (session as? SessionState.SignedIn)?.userData
-                if (userData != null) {
-                    VerificationScreen(
-                        user = userData,
-                        onClose = { leaveVerification(navController, completed = false) },
-                        onContinue = { leaveVerification(navController, completed = true) },
-                    )
-                }
-            }
-        }
         composable(NbRoute.Auth.path) { AuthScreen(authViewModel = authViewModel, initialMode = com.nextbench.app.auth.OtpMode.Login, navController = navController) }
         composable(NbRoute.Terms.path) { LegalDocumentScreen(LegalDocument.Terms, onBack = { navigateBackOrFeed(navController) }) }
+        composable(NbRoute.DataStorage.path) { LegalDocumentScreen(LegalDocument.DataStorage, onBack = { navigateBackOrFeed(navController) }) }
         composable(NbRoute.Privacy.path) { LegalDocumentScreen(LegalDocument.Privacy, onBack = { navigateBackOrFeed(navController) }) }
     }
 }
@@ -674,20 +659,5 @@ fun NavHostController.navigateToTab(tab: NbTab) {
 private fun navigateBackOrFeed(navController: NavHostController) {
     if (!navController.popBackStack()) {
         navController.navigate(NbRoute.Feed.path) { launchSingleTop = true }
-    }
-}
-
-private fun leaveVerification(
-    navController: NavHostController,
-    completed: Boolean,
-) {
-    val caller = navController.previousBackStackEntry?.destination?.route
-    val callerNeedsVerification = requirementForRoute(caller) == com.nextbench.app.auth.RouteRequirement.Verified
-    if ((completed || !callerNeedsVerification) && navController.popBackStack()) return
-
-    navController.navigate(NbRoute.Feed.path) {
-        if (callerNeedsVerification) popUpTo(caller.orEmpty()) { inclusive = true }
-        else popUpTo(NbRoute.Verification.path) { inclusive = true }
-        launchSingleTop = true
     }
 }

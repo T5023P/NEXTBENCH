@@ -280,7 +280,7 @@ private fun Throwable.storyMessage(fallback: String): String {
     val detail = message.orEmpty()
     return when {
         detail.contains("not configured", ignoreCase = true) -> "Firebase is not configured for this build."
-        detail.contains("permission", ignoreCase = true) -> "Your account cannot do that yet. Check verification and privacy settings."
+        detail.contains("permission", ignoreCase = true) -> "You don’t have permission to do that."
         detail.isNotBlank() && detail.length <= 140 -> detail
         else -> fallback
     }

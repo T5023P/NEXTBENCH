@@ -3,7 +3,10 @@ package com.nextbench.data.firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.nextbench.data.model.ProductStatus
+import com.nextbench.data.model.UNSPECIFIED_SCHOOL
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.cityOrNull
+import com.nextbench.data.model.schoolOrNull
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Provider
@@ -99,7 +102,7 @@ class ProductComposerRepository @Inject constructor(
     }
 
     private fun validateDraft(user: UserData, draft: NewProductDraft) {
-        validateIdentity(user)
+        validateProductSeller(user)
         require(draft.title.trim().length in 3..MaxTitleLength) { "Titles must be 3-$MaxTitleLength characters." }
         require(draft.price in 1..MaxPrice) { "Price must be between ₹1 and ₹100,000." }
         require(draft.category.trim().isNotEmpty() && draft.category.trim().length <= MaxCategoryLength) { "Choose a valid category." }
@@ -110,7 +113,7 @@ class ProductComposerRepository @Inject constructor(
     }
 
     private fun validateDraft(user: UserData, draft: ProductEditDraft) {
-        validateIdentity(user)
+        validateProductSeller(user)
         require(draft.title.trim().length in 3..MaxTitleLength) { "Titles must be 3-$MaxTitleLength characters." }
         require(draft.price in 1..MaxPrice) { "Price must be between ₹1 and ₹100,000." }
         require(draft.category.trim().isNotEmpty() && draft.category.trim().length <= MaxCategoryLength) { "Choose a valid category." }
@@ -119,13 +122,6 @@ class ProductComposerRepository @Inject constructor(
         require(draft.retainedImageUrls.size + draft.newImages.size in 1..MaxImages) { "Add between 1 and $MaxImages photos." }
         require(draft.retainedImageUrls.all { it.startsWith("http://") || it.startsWith("https://") }) { "One of the retained images is unavailable." }
         require(draft.newImages.all { it.isFile && it.length() > 0L }) { "One of the selected images is unavailable." }
-    }
-
-    private fun validateIdentity(user: UserData) {
-        require(user.verified) { "Your account must be verified before listing an item." }
-        require(user.name.isNotBlank() && user.name.trim().length <= 100) { "Add your name before listing an item." }
-        require(user.school.isNotBlank() && user.school.trim().length <= 100) { "Add your school before listing an item." }
-        require(user.city.isBlank() || user.city.trim().length <= 100) { "Your city name is too long." }
     }
 
     private fun requireAuthenticated(uid: String) {
@@ -146,6 +142,12 @@ class ProductComposerRepository @Inject constructor(
     }
 }
 
+internal fun validateProductSeller(user: UserData) {
+    require(user.name.isNotBlank() && user.name.trim().length <= 100) { "Add your name before listing an item." }
+    require(user.school.trim().length <= 100) { "Your school name is too long." }
+    require(user.city.trim().length <= 100) { "Your city name is too long." }
+}
+
 internal fun productUpdatePayload(
     user: UserData,
     draft: ProductEditDraft,
@@ -160,7 +162,7 @@ internal fun productUpdatePayload(
     put("description", draft.description.trim())
     put("meetupAvailable", draft.meetupAvailable)
     put("deliveryAvailable", draft.deliveryAvailable)
-    user.city.trim().takeIf(String::isNotBlank)?.let { put("city", it) }
+    user.city.cityOrNull()?.let { put("city", it) }
     put("updatedAt", FieldValue.serverTimestamp())
 }
 
@@ -171,13 +173,15 @@ internal fun newProductPayload(
 ): Map<String, Any?> {
     val images = uploads.map(CloudinaryResult::url)
     val detailedImages = uploads.map { upload -> mapOf("url" to upload.url, "w" to upload.width, "h" to upload.height) }
+    // Firestore requires a nonempty sellerSchool, including when a seller has no affiliation.
+    val school = user.school.schoolOrNull() ?: UNSPECIFIED_SCHOOL
     return buildMap {
         put("sellerId", user.uid)
         put("sellerName", user.name.ifBlank { "Student" })
-        put("sellerSchool", user.school.trim())
+        put("sellerSchool", school)
         put("sellerProfilePicture", user.profilePicture)
-        put("school", user.school.trim())
-        user.city.trim().takeIf(String::isNotBlank)?.let { put("city", it) }
+        put("school", school)
+        user.city.cityOrNull()?.let { put("city", it) }
         put("title", draft.title.trim())
         put("price", draft.price)
         put("condition", draft.condition)

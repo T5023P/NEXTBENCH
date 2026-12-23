@@ -23,7 +23,6 @@ import kotlinx.coroutines.launch
 @Immutable
 data class FeedViewer(
     val uid: String? = null,
-    val verified: Boolean = false,
 ) {
     val signedIn: Boolean get() = !uid.isNullOrBlank()
 }
@@ -95,17 +94,14 @@ class FeedViewModel @Inject constructor(
 
     fun syncViewer(nextViewer: FeedViewer) {
         if (viewerSynced && viewer == nextViewer) return
-        val identityChanged = !viewerSynced || viewer.uid != nextViewer.uid
         val wasSignedIn = viewer.signedIn
         viewer = nextViewer
         viewerSynced = true
-        if (identityChanged) {
-            resetInteractions(nextViewer.signedIn)
-            if (!nextViewer.signedIn && wasSignedIn && state.value.mode == FeedMode.Following) {
-                _state.update { it.copy(mode = FeedMode.ForYou) }
-            }
-            loadFirstPage(clearContent = true)
+        resetInteractions(nextViewer.signedIn)
+        if (!nextViewer.signedIn && wasSignedIn && state.value.mode == FeedMode.Following) {
+            _state.update { it.copy(mode = FeedMode.ForYou) }
         }
+        loadFirstPage(clearContent = true)
         if (nextViewer.signedIn) loadInteractions(nextViewer.uid.orEmpty())
     }
 
@@ -216,7 +212,7 @@ class FeedViewModel @Inject constructor(
     fun toggleVote(postId: String, requestedVote: PostVote): Boolean {
         val snapshot = state.value
         val post = snapshot.posts.firstOrNull { it.id == postId } ?: return false
-        if (!viewer.signedIn || !viewer.verified || !snapshot.interactionsReady ||
+        if (!viewer.signedIn || !snapshot.interactionsReady ||
             postId in snapshot.busyPostIds
         ) return false
 

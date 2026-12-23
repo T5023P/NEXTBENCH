@@ -1,6 +1,8 @@
 package com.nextbench.app.marketplace
 
 import com.nextbench.data.model.Product
+import com.nextbench.data.model.UNSPECIFIED_CITY
+import com.nextbench.data.model.UNSPECIFIED_SCHOOL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,6 +24,17 @@ class MarketplaceViewModelTest {
             listOf("lamp"),
             filterAndSortProducts(products, "", "Hostel", AllCondition, MarketplaceSort.Newest).map(Product::id),
         )
+    }
+
+    @Test
+    fun `missing school and city markers are not searchable as locations`() {
+        val products = listOf(
+            Product(id = "one", sellerSchool = UNSPECIFIED_SCHOOL, city = UNSPECIFIED_CITY),
+            Product(id = "two", sellerSchool = "North High"),
+        )
+
+        assertTrue(filterAndSortProducts(products, UNSPECIFIED_SCHOOL, AllCategory, AllCondition, MarketplaceSort.Newest).isEmpty())
+        assertEquals("two", filterAndSortProducts(products, "north", AllCategory, AllCondition, MarketplaceSort.Newest).single().id)
     }
 
     @Test

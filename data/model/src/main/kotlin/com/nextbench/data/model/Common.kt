@@ -48,6 +48,20 @@ data class Report(
     val createdAt: Timestamp? = null,
 )
 
+/** The shared user and listing schemas require a nonempty school even when signup skips it. */
+const val UNSPECIFIED_SCHOOL = "Not specified"
+const val UNSPECIFIED_CITY = "Not specified"
+
+/** An absent affiliation must never match other students, form a cohort or appear as a school. */
+fun String?.schoolOrNull(): String? = this?.trim()?.takeUnless {
+    it.isEmpty() || it.equals(UNSPECIFIED_SCHOOL, ignoreCase = true)
+}
+
+/** Don't send the missing-city marker as a geographic search filter. */
+fun String?.cityOrNull(): String? = this?.trim()?.takeUnless {
+    it.isEmpty() || it.equals(UNSPECIFIED_CITY, ignoreCase = true)
+}
+
 /** `schools/{id}` — a verified school/institution. */
 data class School(
     @DocumentId val id: String = "",

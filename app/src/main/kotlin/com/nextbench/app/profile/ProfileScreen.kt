@@ -46,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -59,6 +58,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.nextbench.app.auth.deletionConfirmationAccepted
+import com.nextbench.app.links.PolicyDocument
 import com.nextbench.core.common.formatRelativeTime
 import com.nextbench.core.common.formatRupees
 import com.nextbench.core.designsystem.NbAvatar
@@ -74,9 +74,6 @@ import com.nextbench.core.designsystem.NbPill
 import com.nextbench.core.designsystem.NbSkeletonBox
 import com.nextbench.core.designsystem.NbSkeletonLine
 import com.nextbench.core.designsystem.NbTextField
-import com.nextbench.app.links.PolicyLinkUnavailableMessage
-import com.nextbench.app.links.openTrustedNextBenchUrl
-import com.nextbench.app.links.url
 import com.nextbench.core.designsystem.NbToast
 import com.nextbench.core.designsystem.NbToastKind
 import com.nextbench.core.designsystem.NbToastState
@@ -88,7 +85,8 @@ import com.nextbench.data.model.Post
 import com.nextbench.data.model.Product
 import com.nextbench.data.model.ProductStatus
 import com.nextbench.data.model.UserData
-import com.nextbench.data.model.VerificationStatus
+import com.nextbench.data.model.cityOrNull
+import com.nextbench.data.model.schoolOrNull
 import com.nextbench.core.designsystem.NbBottomSheet
 import kotlinx.coroutines.delay
 
@@ -101,8 +99,8 @@ fun ProfileScreen(
     onOpenSaved: () -> Unit,
     onOpenMessages: () -> Unit,
     onOpenInvite: () -> Unit,
-    onOpenVerification: () -> Unit,
     onOpenNotifications: () -> Unit,
+    onOpenPolicy: (PolicyDocument) -> Unit,
     onToggleTheme: () -> Unit,
     onSignOut: () -> Unit,
     signOutLoading: Boolean,
@@ -119,8 +117,6 @@ fun ProfileScreen(
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    var policyLinkFailed by remember { mutableStateOf(false) }
     val profilePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let(viewModel::prepareProfilePicture)
     }
@@ -157,7 +153,6 @@ fun ProfileScreen(
             onOpenSaved = onOpenSaved,
             onOpenMessages = onOpenMessages,
             onOpenInvite = onOpenInvite,
-            onOpenVerification = onOpenVerification,
             onOpenSettings = { showSettingsSheet = true },
             onEditProfile = viewModel::openEditor,
             onSignOut = { showSignOutSheet = true },
@@ -171,17 +166,6 @@ fun ProfileScreen(
                     visible = true,
                 ),
                 onDismiss = { viewModel.dismissNotice(notice.id) },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
-        if (policyLinkFailed) {
-            NbToast(
-                state = NbToastState(
-                    message = PolicyLinkUnavailableMessage,
-                    kind = NbToastKind.Error,
-                    visible = true,
-                ),
-                onDismiss = { policyLinkFailed = false },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -240,7 +224,7 @@ fun ProfileScreen(
                 onEditProfile = { showSettingsSheet = false; viewModel.openEditor() },
                 onOpenPolicy = { document ->
                     showSettingsSheet = false
-                    policyLinkFailed = !openTrustedNextBenchUrl(context, document.url())
+                    onOpenPolicy(document)
                 },
                 onOpenAdminPortal = { showSettingsSheet = false; onOpenAdminPortal() },
                 showAdminPortal = state.user?.isAdmin == true,
@@ -300,7 +284,7 @@ fun ProfileScreen(
                 Text(
                     "This permanently removes your profile, posts, listings, stories, saved items, " +
                         "follows, blocks, notifications, club memberships, chat participation, push " +
-                        "tokens, and your verification documents. Reports you filed are kept for " +
+                        "tokens, and any verification documents you uploaded. Reports you filed are kept for " +
                         "moderation with your identity removed. This cannot be undone.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NbTheme.colors.inkMuted,
@@ -361,7 +345,6 @@ internal fun ProfileContent(
     onOpenSaved: () -> Unit,
     onOpenMessages: () -> Unit,
     onOpenInvite: () -> Unit,
-    onOpenVerification: () -> Unit,
     onOpenSettings: () -> Unit,
     onEditProfile: () -> Unit,
     onSignOut: () -> Unit,
@@ -394,7 +377,6 @@ internal fun ProfileContent(
             onOpenSaved = onOpenSaved,
             onOpenMessages = onOpenMessages,
             onOpenInvite = onOpenInvite,
-            onOpenVerification = onOpenVerification,
             onOpenSettings = onOpenSettings,
             onEditProfile = onEditProfile,
             onSignOut = onSignOut,
@@ -413,7 +395,6 @@ private fun ProfileLoaded(
     onOpenSaved: () -> Unit,
     onOpenMessages: () -> Unit,
     onOpenInvite: () -> Unit,
-    onOpenVerification: () -> Unit,
     onOpenSettings: () -> Unit,
     onEditProfile: () -> Unit,
     onSignOut: () -> Unit,
@@ -427,7 +408,6 @@ private fun ProfileLoaded(
         item(key = "identity") {
             ProfileIdentity(
                 profile = profile,
-                onOpenVerification = onOpenVerification,
                 onOpenSettings = onOpenSettings,
                 onEditProfile = onEditProfile,
             )
@@ -474,7 +454,6 @@ private fun ProfileLoaded(
 @Composable
 private fun ProfileIdentity(
     profile: UserData,
-    onOpenVerification: () -> Unit,
     onOpenSettings: () -> Unit,
     onEditProfile: () -> Unit,
 ) {
@@ -525,7 +504,7 @@ private fun ProfileIdentity(
             modifier = Modifier.padding(horizontal = NbDimens.space20),
         verticalArrangement = Arrangement.spacedBy(NbDimens.space8),
         ) {
-            val location = listOfNotNull(profile.school.takeIf(String::isNotBlank), profile.city.takeIf(String::isNotBlank)).joinToString("  ·  ")
+            val location = listOfNotNull(profile.school.schoolOrNull(), profile.city.cityOrNull()).joinToString("  ·  ")
             if (location.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NbDimens.space8)) {
                     Icon(NbIcons.Building, contentDescription = null, tint = NbTheme.colors.inkMuted, modifier = Modifier.size(17.dp))
@@ -536,13 +515,7 @@ private fun ProfileIdentity(
                 Text(about, style = MaterialTheme.typography.bodyMedium, color = NbTheme.colors.ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(NbDimens.space8), verticalAlignment = Alignment.CenterVertically) {
-                val status = VerificationStatus.from(profile.verificationStatus)
-                if (profile.verified) {
-                    NbVerifiedPill()
-                } else {
-                    NbPill(label = verificationLabel(status), contentColor = verificationColor(status))
-                    Text("Verify profile", style = MaterialTheme.typography.labelMedium, color = NbTheme.colors.brandTeal, modifier = Modifier.clickable(onClick = onOpenVerification).padding(NbDimens.space4))
-                }
+                if (profile.verified) NbVerifiedPill()
                 Text("Reputation ${profile.reputation.cleanScore()}", style = MaterialTheme.typography.labelMedium, color = NbTheme.colors.inkMuted)
             }
             NbOutlinedButton(
@@ -682,7 +655,7 @@ private fun ProfileEditorSheet(
 @Composable
 private fun ProfileListings(listings: List<Product>, onOpen: (String) -> Unit) {
     if (listings.isEmpty()) {
-        ProfileEmptyActivity(icon = NbIcons.Marketplace, title = "No listings yet", message = "Items you list for your campus will show up here.")
+        ProfileEmptyActivity(icon = NbIcons.Marketplace, title = "No listings yet", message = "Items you list for sale will show up here.")
         return
     }
     Column(modifier = Modifier.padding(horizontal = NbDimens.space16), verticalArrangement = Arrangement.spacedBy(NbDimens.space8)) {
@@ -788,20 +761,6 @@ private fun profileStatusColor(status: String): Color = when (ProductStatus.from
     ProductStatus.Reserved -> Color(0xFFB7791F)
     ProductStatus.Sold, ProductStatus.Rejected -> NbTheme.colors.brandPink
     ProductStatus.Pending -> NbTheme.colors.brandTeal
-}
-
-private fun verificationLabel(status: VerificationStatus): String = when (status) {
-    VerificationStatus.Pending -> "Verification pending"
-    VerificationStatus.Approved -> "Verified soon"
-    VerificationStatus.Rejected -> "Verification needs attention"
-    VerificationStatus.FlaggedManual -> "Under manual review"
-}
-
-@Composable
-private fun verificationColor(status: VerificationStatus): Color = when (status) {
-    VerificationStatus.Rejected -> NbTheme.colors.brandPink
-    VerificationStatus.Pending, VerificationStatus.FlaggedManual -> Color(0xFFB7791F)
-    VerificationStatus.Approved -> NbTheme.colors.brandMint
 }
 
 private fun Double.cleanScore(): String = if (this % 1.0 == 0.0) toInt().toString() else "%.1f".format(this)

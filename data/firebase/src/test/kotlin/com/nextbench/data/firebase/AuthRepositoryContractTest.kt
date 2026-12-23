@@ -57,7 +57,7 @@ class AuthRepositoryContractTest {
         val signup = payload["signupData"] as Map<*, *>
         assertEquals("Ada Lovelace", signup["name"])
         assertEquals("Loreto College", signup["school"])
-        assertEquals("Lucknow", signup["city"])
+        assertEquals("Not specified", signup["city"])
         assertEquals("NB123", signup["referralCode"])
     }
 
@@ -85,35 +85,29 @@ class AuthRepositoryContractTest {
     }
 
     @Test
-    fun verificationPointerNeverAssertsAServerOwnedVerdict() {
-        val payload = verificationPointerPayload(
-            idCardPath = "identity/uid-1/id-sub1.jpg",
-            selfiePath = "identity/uid-1/selfie-sub1.jpg",
-            submissionId = "sub1",
-        )
-
-        assertEquals(setOf("idCardPath", "selfiePath", "submissionId", "updatedAt"), payload.keys)
-        assertFalse(payload.containsKey("verificationStatus"))
-        assertFalse(payload.containsKey("verified"))
-        assertFalse(payload.containsKey("verificationRejectionReason"))
-        assertEquals("identity/uid-1/id-sub1.jpg", payload["idCardPath"])
-        assertEquals("identity/uid-1/selfie-sub1.jpg", payload["selfiePath"])
+    fun emailSignupDoesNotRequireASchoolOrAssignACity() {
+        val payload = otpVerificationPayload("ada@example.com", "123456", StudentSignupData(name = "Ada"))
+        val signup = payload["signupData"] as Map<*, *>
+        assertEquals("Not specified", signup["school"])
+        assertEquals("Not specified", signup["city"])
     }
 
     @Test
-    fun verificationPointerStoresPrivatePathsAndNoPublicUrl() {
-        // Identity evidence must never be reachable through a durable public link, and the
-        // pointer must not carry one: the public profile document is readable by every
-        // signed-in user, so a URL there would be the exposure this contract removes.
-        val payload = verificationPointerPayload(
-            idCardPath = "identity/uid-1/id-sub1.jpg",
-            selfiePath = "identity/uid-1/selfie-sub1.jpg",
-            submissionId = "sub1",
-        )
+    fun googleSignupUsesDisplayNameWithoutClaimingVerificationOrExposingIdentityDocuments() {
+        val profile = studentProfilePayload(StudentSignupData(), " Ada ", "me@example.com", null)
+        assertEquals("Ada", profile["name"])
+        assertEquals("student", profile["accountType"])
+        assertEquals(false, profile["verified"])
+        assertEquals("pending", profile["verificationStatus"])
+        assertEquals(false, profile["isAdmin"])
+        assertEquals("Not specified", profile["school"])
+        assertFalse(profile.containsKey("selfieUrl"))
+        assertFalse(profile.containsKey("idCardUrl"))
+    }
 
-        assertFalse(payload.containsKey("idCardUrl"))
-        assertFalse(payload.containsKey("selfieUrl"))
-        assertTrue((payload["idCardPath"] as String).startsWith("identity/uid-1/"))
-        assertFalse((payload["idCardPath"] as String).contains("://"))
+    @Test
+    fun nameFallsBackToANeutralLabelAndNeverToAnEmailAddress() {
+        assertEquals("Student", StudentSignupData().profileName(null))
+        assertEquals("Ada", StudentSignupData(name = " Ada ").profileName("Someone Else"))
     }
 }

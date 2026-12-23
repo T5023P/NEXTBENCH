@@ -58,17 +58,6 @@ class FirestoreRefs @Inject constructor(private val dbProvider: Provider<Firebas
     fun storySeen(uid: String): DocumentReference = user(uid).collection("private").document("storySeen")
 
     /**
-     * The owner-only pointer to this user's identity evidence.
-     *
-     * Identity documents live under the `identity/{uid}` prefix in Storage, never as URLs on
-     * the publicly readable `users/{uid}` document. The rules already restrict every document
-     * in the owner's `private` subcollection to that owner, and admins read the evidence
-     * through the `getVerificationAssetUrl` callable rather than this document.
-     */
-    fun verificationPointer(uid: String): DocumentReference =
-        user(uid).collection("private").document("verification")
-
-    /**
      * `users/{uid}/private/organization` — the owner-only pointer to an organization's private
      * registration document. Admin access goes through the `getOrganizationDocumentUrl`
      * callable instead, which mints a short-lived signed URL and never persists one.

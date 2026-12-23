@@ -1,6 +1,7 @@
 package com.nextbench.data.firebase
 
 import com.google.firebase.Timestamp
+import com.nextbench.data.model.UNSPECIFIED_SCHOOL
 import com.nextbench.data.model.UserData
 import com.nextbench.data.model.FileAttachment
 import com.nextbench.data.model.Message
@@ -8,6 +9,7 @@ import com.nextbench.data.model.MessageType
 import java.util.Date
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -219,6 +221,21 @@ class ClubRepositoryContractTest {
         assertTrue(payload.containsKey("createdAt"))
         assertTrue(payload.containsKey("updatedAt"))
         assertTrue(payload.containsKey("typingUsers"))
+    }
+
+    @Test
+    fun `a club created without a school has a lead and no school affiliation`() {
+        val payload = clubCreationPayload(
+            creator = UserData(uid = "new-member", verified = false, school = UNSPECIFIED_SCHOOL),
+            name = "Study group",
+            description = "",
+            type = "public",
+            inviteCode = "AbC234xy",
+        )
+
+        assertEquals("new-member", payload["leadId"])
+        assertEquals(listOf("new-member"), payload["memberIds"])
+        assertNull(payload["school"])
     }
 
     @Test

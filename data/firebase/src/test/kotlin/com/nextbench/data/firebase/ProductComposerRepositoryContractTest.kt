@@ -1,5 +1,7 @@
 package com.nextbench.data.firebase
 
+import com.nextbench.data.model.UNSPECIFIED_CITY
+import com.nextbench.data.model.UNSPECIFIED_SCHOOL
 import com.nextbench.data.model.UserData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,7 +15,6 @@ class ProductComposerRepositoryContractTest {
         school = "Next School",
         city = "Lucknow",
         profilePicture = "https://cdn/avatar.jpg",
-        verified = true,
     )
 
     @Test
@@ -50,6 +51,32 @@ class ProductComposerRepositoryContractTest {
         assertEquals(0, payload["inquiryCount"])
         assertTrue(payload.containsKey("createdAt"))
         assertTrue(payload.containsKey("updatedAt"))
+    }
+
+    @Test
+    fun `seller with no school can list without granting verification`() {
+        val seller = user.copy(school = " ", city = UNSPECIFIED_CITY, verified = false)
+        validateProductSeller(seller)
+
+        val payload = newProductPayload(
+            user = seller,
+            draft = NewProductDraft(
+                title = "Calculator",
+                price = 800,
+                category = "Electronics",
+                condition = "Good",
+                description = "Includes case",
+                meetupAvailable = true,
+                deliveryAvailable = false,
+                images = emptyList(),
+            ),
+            uploads = listOf(CloudinaryResult("https://cdn/calc.jpg", "products/calc", 1200, 900, "jpg")),
+        )
+        assertEquals(UNSPECIFIED_SCHOOL, payload["sellerSchool"])
+        assertEquals(UNSPECIFIED_SCHOOL, payload["school"])
+        assertFalse(payload.containsKey("city"))
+        assertFalse(payload.containsKey("verified"))
+        assertEquals("pending", payload["status"])
     }
 
     @Test

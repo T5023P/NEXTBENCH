@@ -1,5 +1,6 @@
 package com.nextbench.data.firebase
 
+import com.nextbench.data.model.UNSPECIFIED_SCHOOL
 import com.nextbench.data.model.UserData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,6 +38,25 @@ class PostModerationAuthorityTest {
         privacy = PostPrivacy.Public.raw,
         anonymous = false,
     )
+
+    @Test
+    fun `a new member can submit a post without a school or student badge and still awaits moderation`() {
+        val member = user.copy(verified = false, school = "", anonymousPersonaName = null)
+        PostComposerRepository.validateDraft(member, cleanDraft)
+        val payload = newPostPayload(member, cleanDraft, emptyList())
+
+        assertEquals(UNSPECIFIED_SCHOOL, payload["school"])
+        assertEquals(PostStatusPending, payload["status"])
+        assertFalse(payload.containsKey("verified"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `anonymous posts still require a persona`() {
+        PostComposerRepository.validateDraft(
+            user.copy(verified = false, anonymousPersonaName = null),
+            cleanDraft.copy(type = PostType.Confession.raw, anonymous = true),
+        )
+    }
 
     @Test
     fun `submission payload lets the backend own status and identity`() {

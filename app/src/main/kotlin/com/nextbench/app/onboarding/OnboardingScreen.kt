@@ -57,8 +57,8 @@ private enum class OnboardingAccent { Teal, Pink, Mint }
 
 private val Pages = listOf(
     OnboardingPage(
-        title = "A community you can trust",
-        body = "Campus verification keeps profiles accountable, conversations useful, and every exchange grounded in a real community.",
+        title = "Meet your community",
+        body = "Join with Google or email. Follow classmates, share updates and ask for advice.",
         icon = NbIcons.Shield,
         accent = OnboardingAccent.Teal,
     ),
@@ -70,7 +70,7 @@ private val Pages = listOf(
     ),
     OnboardingPage(
         title = "Pass good books forward",
-        body = "Discover recommendations and exchange books directly with verified students nearby.",
+        body = "Find books you need or list the ones you’ve finished. Message the seller to arrange a pickup.",
         icon = NbIcons.Marketplace,
         accent = OnboardingAccent.Mint,
     ),

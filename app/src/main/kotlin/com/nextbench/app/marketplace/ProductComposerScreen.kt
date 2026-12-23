@@ -82,6 +82,7 @@ import com.nextbench.core.designsystem.NbTheme
 import com.nextbench.core.designsystem.pressScale
 import com.nextbench.data.firebase.ProductComposerRepository
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.schoolOrNull
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,9 +148,11 @@ fun ProductComposerScreen(
                     NbAvatar(imageUrl = user?.profilePicture, name = user?.name ?: "Student", size = NbDimens.avatarLg)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(NbDimens.space2)) {
                         Text(user?.name ?: "Student", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = NbTheme.colors.ink)
-                        Text(user?.school ?: "Your campus", style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        user?.school.schoolOrNull()?.let { school ->
+                            Text(school, style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    NbPill(label = "Verified seller", contentColor = NbTheme.colors.brandTeal)
+                    if (user?.verified == true) NbPill(label = "Verified seller", contentColor = NbTheme.colors.brandTeal)
                 }
             }
             item {
@@ -304,7 +307,7 @@ private fun FulfillmentSection(state: ProductComposerState, onMeetup: (Boolean) 
     Column(verticalArrangement = Arrangement.spacedBy(NbDimens.space8)) {
         Text("How can someone receive it?", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = NbTheme.colors.ink)
         Row(horizontalArrangement = Arrangement.spacedBy(NbDimens.space8)) {
-            FulfillmentChip(label = "Campus meetup", icon = NbIcons.Home, selected = state.meetupAvailable, onClick = { onMeetup(!state.meetupAvailable) }, modifier = Modifier.weight(1f))
+            FulfillmentChip(label = "Meet in person", icon = NbIcons.Home, selected = state.meetupAvailable, onClick = { onMeetup(!state.meetupAvailable) }, modifier = Modifier.weight(1f))
             FulfillmentChip(label = "Delivery", icon = NbIcons.Marketplace, selected = state.deliveryAvailable, onClick = { onDelivery(!state.deliveryAvailable) }, modifier = Modifier.weight(1f))
         }
     }

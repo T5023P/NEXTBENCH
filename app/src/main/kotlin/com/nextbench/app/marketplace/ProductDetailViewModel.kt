@@ -342,22 +342,28 @@ class ProductDetailViewModel @Inject constructor(
     }
 }
 
+internal fun Product.canInteractAsBuyer(uid: String?): Boolean {
+    if (uid.isNullOrBlank() || sellerId.isBlank() || uid == sellerId) return false
+    val listingStatus = ProductStatus.from(status)
+    return listingStatus != ProductStatus.Pending && listingStatus != ProductStatus.Rejected
+}
+
 internal fun productActionPolicy(product: Product?, user: UserData?): ProductActionPolicy {
-    if (product == null || user == null || user.uid.isBlank()) return ProductActionPolicy()
+    if (product == null || product.sellerId.isBlank() || user == null || user.uid.isBlank()) return ProductActionPolicy()
     val status = ProductStatus.from(product.status)
     val isSeller = user.uid == product.sellerId
     val reservedByViewer = user.uid == product.reservedById
-    val verifiedBuyer = user.verified && !isSeller
+    val canInteract = product.canInteractAsBuyer(user.uid)
     return ProductActionPolicy(
         isSeller = isSeller,
         reservedByViewer = reservedByViewer,
-        canWishlist = user.verified && !isSeller && status != ProductStatus.Pending && status != ProductStatus.Rejected,
-        canReserve = verifiedBuyer && status == ProductStatus.Available,
-        canCancelReservation = user.verified && status == ProductStatus.Reserved && (isSeller || reservedByViewer),
-        canMarkSold = user.verified && isSeller && status == ProductStatus.Reserved,
-        canContactSeller = verifiedBuyer && status != ProductStatus.Pending && status != ProductStatus.Rejected,
-        canEdit = user.verified && isSeller && status in setOf(ProductStatus.Pending, ProductStatus.Available),
-        canReview = verifiedBuyer && reservedByViewer && status == ProductStatus.Sold,
+        canWishlist = canInteract,
+        canReserve = canInteract && status == ProductStatus.Available,
+        canCancelReservation = status == ProductStatus.Reserved && (isSeller || reservedByViewer),
+        canMarkSold = isSeller && status == ProductStatus.Reserved,
+        canContactSeller = canInteract,
+        canEdit = isSeller && status in setOf(ProductStatus.Pending, ProductStatus.Available),
+        canReview = canInteract && reservedByViewer && status == ProductStatus.Sold,
     )
 }
 

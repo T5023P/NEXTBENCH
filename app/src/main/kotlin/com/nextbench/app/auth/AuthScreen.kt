@@ -109,7 +109,8 @@ fun AuthScreen(
     navController: NavHostController,
 ) {
     val state by authViewModel.state.collectAsStateWithLifecycle()
-    val deletionPending by authViewModel.pendingDeletion.collectAsStateWithLifecycle()
+    val pendingDeletionUid by authViewModel.pendingDeletionUid.collectAsStateWithLifecycle()
+    val deletionPending = pendingDeletionUid != null
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val credentialHelper = remember(context) {
@@ -124,20 +125,12 @@ fun AuthScreen(
 
     LaunchedEffect(state.completedSession) {
         if (state.completedSession == null) return@LaunchedEffect
-        val signedUp = state.mode == OtpMode.Signup
         authViewModel.clearCompletedSession()
-        if (signedUp) {
-            navController.navigate(NbRoute.Verification.path) {
-                popUpTo(initialMode.routePath()) { inclusive = true }
-                launchSingleTop = true
-            }
-            return@LaunchedEffect
-        }
         // Signing in again to finish a deletion must land back on the profile screen that owns
         // the deletion request; the auth gate pushed this screen on top of it, so restoring the
         // caller is the normal case and the explicit destination is the fallback.
         if (navController.popBackStack()) return@LaunchedEffect
-        navController.navigate(authResumeDestination(authViewModel.pendingDeletion.value)) {
+        navController.navigate(authResumeDestination(authViewModel.pendingDeletionUid.value != null)) {
             popUpTo(NbRoute.Splash.path) { inclusive = true }
             launchSingleTop = true
         }
@@ -167,17 +160,12 @@ fun AuthScreen(
     }
 
     fun openGooglePicker() {
-        if (state.mode == OtpMode.Signup && !authViewModel.validateSignupDetails()) return
         if (busy) return
         scope.launch {
             credentialPickerOpen = true
             try {
                 val idToken = credentialHelper.getIdToken(context)
-                if (state.mode == OtpMode.Signup) {
-                    authViewModel.completeGoogleSignup(idToken)
-                } else {
-                    authViewModel.completeGoogleLogin(idToken)
-                }
+                authViewModel.completeGoogleSignIn(idToken)
             } catch (_: GetCredentialCancellationException) {
                 // Dismissing the platform account picker is not an authentication error.
             } catch (error: Exception) {
@@ -239,7 +227,7 @@ fun AuthScreen(
                         }
 
                         AnimatedVisibility(
-                            visible = state.accountNotFound,
+                            visible = state.accountNotFound && !deletionPending,
                             enter = fadeIn(NbMotion.interactionTween()),
                             exit = fadeOut(NbMotion.interactionTween()),
                         ) {
@@ -276,8 +264,10 @@ fun AuthScreen(
                                 AuthStep.Email, AuthStep.Password -> AuthDetailsStep(
                                     state = state,
                                     credentialPickerOpen = credentialPickerOpen,
+                                    reauthenticating = deletionPending,
                                     onEmailChange = authViewModel::setEmail,
                                     onNameChange = authViewModel::setName,
+                                    onLoadSchools = authViewModel::loadSchools,
                                     onSchoolChange = authViewModel::setSchool,
                                     onCityChange = authViewModel::setCity,
                                     onReferralChange = authViewModel::setReferralCode,
@@ -305,7 +295,7 @@ fun AuthScreen(
                         }
 
                         Spacer(Modifier.height(NbDimens.space32))
-                        AuthFooter(
+                        if (!deletionPending) AuthFooter(
                             mode = state.mode,
                             enabled = !busy,
                             onSwitchMode = {
@@ -374,7 +364,7 @@ private fun AuthHeader(mode: OtpMode) {
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = if (signup) "VERIFIED MEMBERSHIP" else "SECURE SIGN IN",
+                    text = if (signup) "CREATE AN ACCOUNT" else "SECURE SIGN IN",
                     style = MaterialTheme.typography.labelSmall,
                     color = NbTheme.colors.ink,
                 )
@@ -382,16 +372,16 @@ private fun AuthHeader(mode: OtpMode) {
         }
         Spacer(Modifier.height(NbDimens.space16))
         Text(
-            text = if (signup) "Join your campus." else "Welcome back.",
+            text = if (signup) "Join NextBench." else "Welcome back.",
             style = MaterialTheme.typography.headlineLarge,
             color = NbTheme.colors.ink,
         )
         Spacer(Modifier.height(NbDimens.space8))
         Text(
             text = if (signup) {
-                "Create your student identity, then verify it once."
+                "Use Google or sign up with your email."
             } else {
-                "Continue where your campus left off."
+                "Sign in with Google, a one-time code or your password."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = NbTheme.colors.inkMuted,
@@ -405,6 +395,7 @@ internal fun AuthDetailsStep(
     credentialPickerOpen: Boolean,
     onEmailChange: (String) -> Unit,
     onNameChange: (String) -> Unit,
+    onLoadSchools: () -> Unit,
     onSchoolChange: (String) -> Unit,
     onCityChange: (String) -> Unit,
     onReferralChange: (String) -> Unit,
@@ -418,6 +409,7 @@ internal fun AuthDetailsStep(
     onGoogle: () -> Unit,
     onTerms: () -> Unit,
     onPrivacy: () -> Unit,
+    reauthenticating: Boolean = false,
 ) {
     val isSignup = state.mode == OtpMode.Signup
     val usePassword = !isSignup && state.step == AuthStep.Password
@@ -431,6 +423,12 @@ internal fun AuthDetailsStep(
         keyboard?.hide()
         if (usePassword) onPasswordLogin(password) else onSendOtp()
     }
+    var optionalDetails by rememberSaveable(isSignup) {
+        mutableStateOf(state.school.isNotBlank() || state.referralCode.isNotBlank())
+    }
+    LaunchedEffect(optionalDetails) {
+        if (isSignup && optionalDetails) onLoadSchools()
+    }
     var manualSchool by rememberSaveable(isSignup) { mutableStateOf(false) }
     val knownSchool = state.schools.firstOrNull {
         it.name.equals(state.school.trim(), ignoreCase = true)
@@ -438,61 +436,33 @@ internal fun AuthDetailsStep(
     val showManualSchool = manualSchool || (knownSchool == null && state.school.isNotBlank())
 
     Column(verticalArrangement = Arrangement.spacedBy(NbDimens.space16)) {
+        GoogleButton(
+            loading = state.isGoogleLoading || credentialPickerOpen,
+            enabled = !busy,
+            onClick = {
+                keyboard?.hide()
+                onGoogle()
+            },
+        )
+        Column {
+            Text(
+                text = if (reauthenticating) {
+                    "Choose the same account you used to start deletion."
+                } else {
+                    "By continuing with Google, you agree to the Terms and Privacy Policy. New here? We’ll create your profile."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = NbTheme.colors.inkMuted,
+            )
+            PolicyLinks(onTerms, onPrivacy)
+        }
+        AuthDivider()
         if (isSignup) {
-            if (showManualSchool) {
-                NbTextField(
-                    value = state.school,
-                    onValueChange = onSchoolChange,
-                    label = "School or institute",
-                    placeholder = "Your institute name",
-                    enabled = !busy,
-                    singleLine = true,
-                    leadingIcon = { AuthFieldIcon(NbIcons.Building) },
-                )
-                NbTextField(
-                    value = state.city,
-                    onValueChange = onCityChange,
-                    label = "City",
-                    placeholder = "Institute city",
-                    enabled = !busy,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
-                        imeAction = ImeAction.Next,
-                    ),
-                )
-                TextButton(
-                    onClick = {
-                        manualSchool = false
-                        onSchoolChange("")
-                        onCityChange("")
-                    },
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Text("Choose a listed institute")
-                }
-            } else {
-                SchoolSelector(
-                    selectedSchool = knownSchool,
-                    schools = state.schools,
-                    enabled = !busy,
-                    onSelect = { school ->
-                        onSchoolChange(school.name)
-                        onCityChange(school.city)
-                    },
-                    onManual = {
-                        manualSchool = true
-                        onSchoolChange("")
-                        onCityChange("")
-                    },
-                )
-            }
-
             NbTextField(
                 value = state.name,
                 onValueChange = onNameChange,
                 label = "Full name",
-                placeholder = "As shown on your student ID",
+                placeholder = "Your name",
                 enabled = !busy,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
@@ -539,18 +509,76 @@ internal fun AuthDetailsStep(
         }
 
         if (isSignup) {
-            NbTextField(
-                value = state.referralCode,
-                onValueChange = onReferralChange,
-                label = "Invite code (optional)",
-                placeholder = "NB123",
+            TextButton(
+                onClick = { optionalDetails = !optionalDetails },
                 enabled = !busy,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters,
-                    imeAction = ImeAction.Done,
-                ),
-            )
+                contentPadding = PaddingValues(0.dp),
+            ) {
+                Text(if (optionalDetails) "Hide optional details" else "School or invite code (optional)")
+            }
+            if (optionalDetails) {
+                if (showManualSchool) {
+                    NbTextField(
+                        value = state.school,
+                        onValueChange = onSchoolChange,
+                        label = "School or institute (optional)",
+                        placeholder = "Your institute name",
+                        enabled = !busy,
+                        singleLine = true,
+                        leadingIcon = { AuthFieldIcon(NbIcons.Building) },
+                    )
+                    NbTextField(
+                        value = state.city,
+                        onValueChange = onCityChange,
+                        label = "City (optional)",
+                        placeholder = "Institute city",
+                        enabled = !busy,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next,
+                        ),
+                    )
+                    TextButton(
+                        onClick = {
+                            manualSchool = false
+                            onSchoolChange("")
+                            onCityChange("")
+                        },
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        Text("Choose a listed institute")
+                    }
+                } else {
+                    SchoolSelector(
+                        selectedSchool = knownSchool,
+                        schools = state.schools,
+                        enabled = !busy,
+                        onSelect = { school ->
+                            onSchoolChange(school.name)
+                            onCityChange(school.city)
+                        },
+                        onManual = {
+                            manualSchool = true
+                            onSchoolChange("")
+                            onCityChange("")
+                        },
+                    )
+                }
+
+                NbTextField(
+                    value = state.referralCode,
+                    onValueChange = onReferralChange,
+                    label = "Invite code (optional)",
+                    placeholder = "NB123",
+                    enabled = !busy,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Characters,
+                        imeAction = ImeAction.Done,
+                    ),
+                )
+            }
             TermsConsent(
                 checked = state.termsAccepted,
                 enabled = !busy,
@@ -562,7 +590,7 @@ internal fun AuthDetailsStep(
 
         NbButton(
             text = when {
-                isSignup -> "Send verification code"
+                isSignup -> "Email me a code"
                 usePassword -> "Sign in"
                 else -> "Send one-time code"
             },
@@ -583,14 +611,6 @@ internal fun AuthDetailsStep(
                 Text(if (usePassword) "Use one-time code" else "Use password")
             }
         }
-
-        AuthDivider()
-
-        GoogleButton(
-            loading = state.isGoogleLoading || credentialPickerOpen,
-            enabled = !busy,
-            onClick = onGoogle,
-        )
     }
 }
 
@@ -656,7 +676,7 @@ private fun SchoolSelector(
 
     Column {
         Text(
-            text = "School or institute",
+            text = "School or institute (optional)",
             style = MaterialTheme.typography.labelMedium,
             color = NbTheme.colors.inkMuted,
             modifier = Modifier.padding(bottom = NbDimens.space4),
@@ -862,14 +882,19 @@ private fun TermsConsent(
                 style = MaterialTheme.typography.bodySmall,
                 color = NbTheme.colors.inkMuted,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(NbDimens.space12)) {
-                TextButton(onClick = onTerms, contentPadding = PaddingValues(0.dp)) {
-                    Text("Read terms", style = MaterialTheme.typography.labelMedium)
-                }
-                TextButton(onClick = onPrivacy, contentPadding = PaddingValues(0.dp)) {
-                    Text("Privacy", style = MaterialTheme.typography.labelMedium)
-                }
-            }
+            PolicyLinks(onTerms, onPrivacy)
+        }
+    }
+}
+
+@Composable
+private fun PolicyLinks(onTerms: () -> Unit, onPrivacy: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(NbDimens.space12)) {
+        TextButton(onClick = onTerms, contentPadding = PaddingValues(0.dp)) {
+            Text("Read terms", style = MaterialTheme.typography.labelMedium)
+        }
+        TextButton(onClick = onPrivacy, contentPadding = PaddingValues(0.dp)) {
+            Text("Privacy", style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -1268,11 +1293,6 @@ private fun replaceAuthRoute(navController: NavHostController, destination: Stri
     }
 }
 
-private fun OtpMode.routePath(): String = when (this) {
-    OtpMode.Login -> NbRoute.Login.path
-    OtpMode.Signup -> NbRoute.Signup.path
-}
-
 internal fun authExitDestination(callerRoute: String?): String? =
     NbRoute.Feed.path.takeIf {
         callerRoute == null || requirementForRoute(callerRoute) != RouteRequirement.Public
@@ -1334,11 +1354,15 @@ private fun AuthReauthNotice() {
 }
 
 internal fun Exception.authMessage(): String = when (this) {
+    is kotlinx.coroutines.CancellationException -> throw this
+    is MissingGoogleClientIdException ->
+        "Google sign-in is not configured for this version of NextBench."
     is NoCredentialException ->
-        "No Google account is available on this device. Add one in Android Settings and try again."
-    is GetCredentialProviderConfigurationException ->
-        "Google sign-in is unavailable on this device. Update Google Play services and try again."
-    else -> message
-        ?.takeIf(String::isNotBlank)
-        ?: "Google sign-in could not start. Please try again."
+        "Google couldn’t show any accounts. Check your Google account in Android Settings and try again."
+    is GetCredentialProviderConfigurationException,
+    is androidx.credentials.exceptions.GetCredentialUnsupportedException ->
+        "Google sign-in is unavailable. Check that Google Play services is enabled and up to date."
+    is androidx.credentials.exceptions.GetCredentialInterruptedException, is java.io.IOException ->
+        "Google sign-in was interrupted. Check your connection and try again."
+    else -> "Google sign-in could not start. Please try again."
 }

@@ -7,6 +7,8 @@ import com.nextbench.data.model.Club
 import com.nextbench.data.model.Post
 import com.nextbench.data.model.Product
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.cityOrNull
+import com.nextbench.data.model.schoolOrNull
 import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
@@ -54,7 +56,12 @@ class SearchRepository @Inject constructor(
         }
         val results = remote.getOrElse { error ->
             if (!shouldReadDirectly(error)) throw error
-            directSearch(token = searchToken(query), school = school.trim(), city = city.trim(), query = query)
+            directSearch(
+                token = searchToken(query),
+                school = school.schoolOrNull().orEmpty(),
+                city = city.cityOrNull().orEmpty(),
+                query = query,
+            )
         }
         // A keyword that matches nothing at all is what a project looks like before `searchTokens`
         // has been indexed: both the callable's token query and any token read return empty, even
@@ -63,7 +70,7 @@ class SearchRepository @Inject constructor(
         if (query.isBlank() || results.hasResults()) {
             results
         } else {
-            recentTextSearch(query = query, school = school.trim(), base = results)
+            recentTextSearch(query = query, school = school.schoolOrNull().orEmpty(), base = results)
         }
     }
 
@@ -207,8 +214,8 @@ internal fun searchRequest(
 ): Map<String, Any?> = buildMap {
     put("query", query.trim())
     put("suggestions", query.isBlank())
-    school.trim().takeIf(String::isNotBlank)?.let { put("school", it) }
-    city.trim().takeIf(String::isNotBlank)?.let { put("city", it) }
+    school.schoolOrNull()?.let { put("school", it) }
+    city.cityOrNull()?.let { put("city", it) }
 }
 
 /**
@@ -266,10 +273,10 @@ internal fun SearchResults.hasResults(): Boolean =
     people.isNotEmpty() || posts.isNotEmpty() || listings.isNotEmpty() || clubs.isNotEmpty()
 
 private fun Post.matchesText(term: String): Boolean =
-    normalizeSearchText(listOf(title, content, school).joinToString(" ")).contains(term)
+    normalizeSearchText(listOfNotNull(title, content, school.schoolOrNull()).joinToString(" ")).contains(term)
 
 private fun Club.matchesText(term: String): Boolean =
-    normalizeSearchText(listOf(name, school, tags.joinToString(" ")).joinToString(" ")).contains(term)
+    normalizeSearchText(listOfNotNull(name, school.schoolOrNull(), tags.joinToString(" ")).joinToString(" ")).contains(term)
 
 private fun Post.matchesSchool(school: String): Boolean =
     school.isBlank() || this.school.equals(school, ignoreCase = true)

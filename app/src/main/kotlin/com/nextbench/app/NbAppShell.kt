@@ -164,7 +164,6 @@ internal fun shouldOpenShareRoute(currentPath: String?): Boolean = currentPath !
     NbRoute.Login.path,
     NbRoute.Signup.path,
     NbRoute.OrgSignup.path,
-    NbRoute.Verification.path,
     NbRoute.Auth.path,
 )
 

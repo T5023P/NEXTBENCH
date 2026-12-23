@@ -9,6 +9,7 @@ import com.nextbench.data.firebase.ForwardTargetType
 import com.nextbench.data.model.ChatRoom
 import com.nextbench.data.model.Message
 import com.nextbench.data.model.MessageStatus
+import com.nextbench.data.model.UNSPECIFIED_SCHOOL
 import com.nextbench.data.model.UserData
 import java.time.ZoneId
 import java.util.Date
@@ -18,6 +19,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatStateTest {
+
+    @Test
+    fun `missing school never shows as a campus or grants a badge`() {
+        assertEquals("Campus conversation", chatPresenceLabel(false, null, UNSPECIFIED_SCHOOL, false))
+        assertEquals("Verified member", chatPresenceLabel(false, null, UNSPECIFIED_SCHOOL, true))
+    }
 
     @Test
     fun `inbox filtering excludes deleted rooms and matches room context`() {

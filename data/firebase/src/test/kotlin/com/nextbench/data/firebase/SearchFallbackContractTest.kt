@@ -1,5 +1,7 @@
 package com.nextbench.data.firebase
 
+import com.nextbench.data.model.UNSPECIFIED_CITY
+import com.nextbench.data.model.UNSPECIFIED_SCHOOL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,6 +17,21 @@ class SearchFallbackContractTest {
         assertEquals(false, request["suggestions"])
         assertEquals("Next School", request["school"])
         assertNull(request["city"])
+    }
+
+    @Test
+    fun `missing school never scopes discovery to a placeholder campus`() {
+        val request = searchRequest(query = "", school = UNSPECIFIED_SCHOOL, city = "Lucknow")
+
+        assertFalse(request.containsKey("school"))
+        assertEquals("Lucknow", request["city"])
+    }
+
+    @Test
+    fun `new account without a school or city receives unfiltered discovery`() {
+        val request = searchRequest(query = "", school = UNSPECIFIED_SCHOOL, city = UNSPECIFIED_CITY)
+
+        assertEquals(mapOf("query" to "", "suggestions" to true), request)
     }
 
     @Test

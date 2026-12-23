@@ -85,9 +85,9 @@ import com.nextbench.data.model.Product
 import com.nextbench.data.model.ProductStatus
 import com.nextbench.data.model.Review
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.cityOrNull
+import com.nextbench.data.model.schoolOrNull
 import kotlinx.coroutines.delay
-
-private enum class ProductAccessRequest { SignIn, Verify }
 
 internal const val ProductDetailPreviewRoute = "marketplace-preview-product"
 
@@ -99,18 +99,18 @@ fun ProductDetailScreen(
     onOpenChat: (String) -> Unit,
     onEdit: (String) -> Unit,
     onSignIn: () -> Unit,
-    onVerify: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ProductDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var accessRequest by remember { mutableStateOf<ProductAccessRequest?>(null) }
+    val viewer = user?.takeIf { it.uid.isNotBlank() }
+    var showSignIn by remember(viewer?.uid) { mutableStateOf(false) }
     var showReviewSheet by rememberSaveable { mutableStateOf(false) }
     var reviewRating by rememberSaveable { mutableStateOf(5) }
     var reviewComment by rememberSaveable { mutableStateOf("") }
 
-    LaunchedEffect(user?.uid, user?.verified) { viewModel.syncViewer(user) }
+    LaunchedEffect(viewer?.uid) { viewModel.syncViewer(viewer) }
     LaunchedEffect(state.pendingRoomId) {
         state.pendingRoomId?.let { roomId ->
             viewModel.consumeRoom(roomId)
@@ -120,32 +120,20 @@ fun ProductDetailScreen(
 
     ProductDetailContent(
         state = state,
-        user = user,
+        user = viewer,
         onRefresh = viewModel::refresh,
         onRetry = viewModel::retry,
         onRetryReviews = viewModel::retryReviews,
         onOpenProfile = onOpenProfile,
         onShare = { product -> shareProduct(context, product) },
         onWishlist = {
-            when {
-                user == null -> accessRequest = ProductAccessRequest.SignIn
-                !user.verified -> accessRequest = ProductAccessRequest.Verify
-                else -> viewModel.toggleWishlist()
-            }
+            if (viewer == null) showSignIn = true else viewModel.toggleWishlist()
         },
         onReserve = {
-            when {
-                user == null -> accessRequest = ProductAccessRequest.SignIn
-                !user.verified -> accessRequest = ProductAccessRequest.Verify
-                else -> viewModel.reserve()
-            }
+            if (viewer == null) showSignIn = true else viewModel.reserve()
         },
         onContact = {
-            when {
-                user == null -> accessRequest = ProductAccessRequest.SignIn
-                !user.verified -> accessRequest = ProductAccessRequest.Verify
-                else -> viewModel.contactSeller()
-            }
+            if (viewer == null) showSignIn = true else viewModel.contactSeller()
         },
         onCancelReservation = { viewModel.cancelReservation(); Unit },
         onMarkSold = { viewModel.markSold(); Unit },
@@ -162,13 +150,12 @@ fun ProductDetailScreen(
         )
     }
 
-    accessRequest?.let { request ->
-        ProductAccessSheet(
-            request = request,
-            onDismiss = { accessRequest = null },
+    if (showSignIn) {
+        MarketplaceSignInSheet(
+            onDismiss = { showSignIn = false },
             onContinue = {
-                accessRequest = null
-                if (request == ProductAccessRequest.SignIn) onSignIn() else onVerify()
+                showSignIn = false
+                onSignIn()
             },
         )
     }
@@ -206,7 +193,7 @@ internal fun ProductDetailPreviewScreen(modifier: Modifier = Modifier) {
             ),
         )
     }
-    val user = remember { UserData(uid = "preview-buyer", name = "Aarav", verified = true) }
+    val user = remember { UserData(uid = "preview-buyer", name = "Aarav") }
 
     ProductDetailContent(
         state = state,
@@ -333,6 +320,7 @@ private fun ProductDetailContent(
                 product = product,
                 policy = policy,
                 wishlisted = state.wishlisted,
+                canSave = user == null || (policy.canWishlist && state.interactionsReady),
                 busy = state.isMutating || state.isContacting,
                 onWishlist = onWishlist,
                 onReserve = onReserve,
@@ -540,7 +528,7 @@ private fun ExchangeDetails(product: Product) {
             ExchangeDetail(
                 icon = NbIcons.Building,
                 label = "Meetup",
-                value = if (product.meetupAvailable) product.city?.takeIf(String::isNotBlank) ?: "Campus" else "Unavailable",
+                value = if (product.meetupAvailable) product.city.cityOrNull() ?: "Available" else "Unavailable",
                 modifier = Modifier.weight(1f),
             )
             ExchangeDetail(
@@ -593,12 +581,9 @@ private fun SellerCard(product: Product, onOpen: () -> Unit) {
         ) {
             NbAvatar(imageUrl = product.sellerProfilePicture, name = product.sellerName, size = NbDimens.avatarLg)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(NbDimens.space4)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(NbDimens.space4)) {
-                    Text(product.sellerName.ifBlank { "Student seller" }, style = MaterialTheme.typography.titleMedium, color = NbTheme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(NbIcons.Shield, contentDescription = "Verified seller", tint = NbTheme.colors.brandTeal, modifier = Modifier.size(16.dp))
-                }
+                Text(product.sellerName.ifBlank { "Seller" }, style = MaterialTheme.typography.titleMedium, color = NbTheme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    text = listOfNotNull(product.sellerSchool.takeIf(String::isNotBlank), product.city?.takeIf(String::isNotBlank)).joinToString(" \u2022 ").ifBlank { "Verified campus member" },
+                    text = listOfNotNull(product.sellerSchool.schoolOrNull(), product.city.cityOrNull()).joinToString(" \u2022 ").ifBlank { "View profile" },
                     style = MaterialTheme.typography.bodySmall,
                     color = NbTheme.colors.inkMuted,
                     maxLines = 1,
@@ -676,6 +661,7 @@ private fun ProductActionBar(
     product: Product,
     policy: ProductActionPolicy,
     wishlisted: Boolean,
+    canSave: Boolean,
     busy: Boolean,
     onWishlist: () -> Unit,
     onReserve: () -> Unit,
@@ -716,7 +702,7 @@ private fun ProductActionBar(
                 Row(horizontalArrangement = Arrangement.spacedBy(NbDimens.space8), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onWishlist,
-                        enabled = !busy,
+                        enabled = canSave && !busy,
                         modifier = Modifier
                             .size(52.dp)
                             .clip(RoundedCornerShape(NbDimens.radiusMd))
@@ -726,7 +712,11 @@ private fun ProductActionBar(
                         Icon(
                             if (wishlisted) NbIcons.BookmarkFilled else NbIcons.Bookmark,
                             contentDescription = null,
-                            tint = if (wishlisted) NbTheme.colors.brandPink else NbTheme.colors.inkMuted,
+                            tint = when {
+                                !canSave -> NbTheme.colors.inkFaint
+                                wishlisted -> NbTheme.colors.brandPink
+                                else -> NbTheme.colors.inkMuted
+                            },
                         )
                     }
                     when {
@@ -813,42 +803,6 @@ private fun ReviewsError(message: String, onRetry: () -> Unit) {
     ) {
         Text(message, style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted)
         NbButton("Retry reviews", onRetry, variant = NbButtonVariant.Ghost)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ProductAccessSheet(
-    request: ProductAccessRequest,
-    onDismiss: () -> Unit,
-    onContinue: () -> Unit,
-) {
-    NbBottomSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier.padding(horizontal = NbDimens.space24),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(NbDimens.space12),
-        ) {
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(NbTheme.colors.brandTeal.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(if (request == ProductAccessRequest.SignIn) NbIcons.Profile else NbIcons.Shield, contentDescription = null, tint = NbTheme.colors.brandTeal) }
-            Text(
-                if (request == ProductAccessRequest.SignIn) "Sign in to buy safely" else "Verify your student account",
-                style = MaterialTheme.typography.titleLarge,
-                color = NbTheme.colors.ink,
-            )
-            Text(
-                if (request == ProductAccessRequest.SignIn) "Join the campus marketplace to save listings, contact sellers, and reserve items." else "Verification keeps every exchange accountable to a real campus identity.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = NbTheme.colors.inkMuted,
-            )
-            NbButton(if (request == ProductAccessRequest.SignIn) "Sign in" else "Verify now", onContinue, modifier = Modifier.fillMaxWidth(), variant = NbButtonVariant.Secondary)
-            NbButton("Not now", onDismiss, modifier = Modifier.fillMaxWidth(), variant = NbButtonVariant.Ghost)
-        }
     }
 }
 

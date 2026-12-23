@@ -42,11 +42,11 @@ sealed class NbRoute(val path: String) {
     data object Login : NbRoute("login")
     data object Signup : NbRoute("signup")
     data object OrgSignup : NbRoute("org-signup")
-    data object Verification : NbRoute("verification")
     data object Auth : NbRoute("auth") // Legacy entry point retained for deep links.
 
     data object Terms : NbRoute("terms")
     data object Privacy : NbRoute("privacy")
+    data object DataStorage : NbRoute("data-storage")
 
     companion object {
         /** Routes that render the bottom bar. */
@@ -59,10 +59,10 @@ sealed class NbRoute(val path: String) {
             Login,
             Signup,
             OrgSignup,
-            Verification,
             Auth,
             Terms,
             Privacy,
+            DataStorage,
         )
 
         fun tabFor(path: String?): NbTab? = NbTab.entries.firstOrNull { it.route.path == path }

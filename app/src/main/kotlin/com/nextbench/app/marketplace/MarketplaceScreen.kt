@@ -85,8 +85,8 @@ import com.nextbench.core.designsystem.NbTheme
 import com.nextbench.core.designsystem.pressScale
 import com.nextbench.data.model.Product
 import com.nextbench.data.model.ProductStatus
-
-private enum class MarketplaceAccessRequest { SignIn, Verify }
+import com.nextbench.data.model.cityOrNull
+import com.nextbench.data.model.schoolOrNull
 
 internal const val MarketplacePreviewRoute = "marketplace-preview"
 
@@ -99,30 +99,19 @@ fun MarketplaceScreen(
     onOpenWishlist: () -> Unit,
     onSell: () -> Unit,
     onSignIn: () -> Unit,
-    onVerify: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: MarketplaceViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val gridState = rememberLazyGridState()
-    val viewer = remember(user?.uid, user?.verified) {
-        MarketplaceViewer(uid = user?.uid, verified = user?.verified == true)
-    }
-    var accessRequest by remember { mutableStateOf<MarketplaceAccessRequest?>(null) }
+    val viewer = remember(user?.uid) { MarketplaceViewer(uid = user?.uid) }
+    var showSignIn by remember(viewer.uid) { mutableStateOf(false) }
 
     LaunchedEffect(viewer) { viewModel.syncViewer(viewer) }
 
-    val requestSignIn = { accessRequest = MarketplaceAccessRequest.SignIn }
-    val requestVerify = { accessRequest = MarketplaceAccessRequest.Verify }
+    val requestSignIn = { showSignIn = true }
     val openProduct = { productId: String ->
         if (viewer.signedIn) onOpenProduct(productId) else requestSignIn()
-    }
-    val toggleWishlist: (String) -> Unit = { productId: String ->
-        when {
-            !viewer.signedIn -> requestSignIn()
-            !viewer.verified -> requestVerify()
-            else -> { viewModel.toggleWishlist(productId); Unit }
-        }
     }
 
     MarketplaceContent(
@@ -140,16 +129,14 @@ fun MarketplaceScreen(
         onOpenProfile = { sellerId ->
             if (viewer.signedIn) onOpenProfile(sellerId) else requestSignIn()
         },
-        onToggleWishlist = toggleWishlist,
+        onToggleWishlist = { productId ->
+            if (viewer.signedIn) viewModel.toggleWishlist(productId) else requestSignIn()
+        },
         onOpenWishlist = {
             if (viewer.signedIn) onOpenWishlist() else requestSignIn()
         },
         onSell = {
-            when {
-                !viewer.signedIn -> requestSignIn()
-                !viewer.verified -> requestVerify()
-                else -> onSell()
-            }
+            if (viewer.signedIn) onSell() else requestSignIn()
         },
         modifier = modifier,
     )
@@ -162,13 +149,12 @@ fun MarketplaceScreen(
         )
     }
 
-    accessRequest?.let { request ->
-        MarketplaceAccessSheet(
-            request = request,
-            onDismiss = { accessRequest = null },
+    if (showSignIn) {
+        MarketplaceSignInSheet(
+            onDismiss = { showSignIn = false },
             onContinue = {
-                accessRequest = null
-                if (request == MarketplaceAccessRequest.SignIn) onSignIn() else onVerify()
+                showSignIn = false
+                onSignIn()
             },
         )
     }
@@ -195,7 +181,7 @@ internal fun MarketplacePreviewScreen(modifier: Modifier = Modifier) {
 
     MarketplaceContent(
         state = state,
-        viewer = MarketplaceViewer(uid = "preview-student", verified = true),
+        viewer = MarketplaceViewer(uid = "preview-student"),
         gridState = rememberLazyGridState(),
         onQueryChanged = { query = it },
         onSelectCategory = { category = it },
@@ -322,6 +308,7 @@ private fun MarketplaceContent(
                             MarketplaceProductCard(
                                 product = product,
                                 wishlisted = product.id in state.wishlistProductIds,
+                                canSave = !viewer.signedIn || (state.interactionsReady && product.canInteractAsBuyer(viewer.uid)),
                                 busy = product.id in state.busyProductIds,
                                 onOpen = { onOpenProduct(product.id) },
                                 onProfile = {
@@ -368,7 +355,7 @@ private fun MarketplaceHeader(
                     color = NbTheme.colors.ink,
                 )
                 Text(
-                    text = "From your campus, in your budget",
+                    text = "Buy and sell with other students",
                     style = MaterialTheme.typography.bodySmall,
                     color = NbTheme.colors.inkMuted,
                 )
@@ -554,6 +541,7 @@ private fun MarketplaceControl(icon: androidx.compose.ui.graphics.vector.ImageVe
 private fun MarketplaceProductCard(
     product: Product,
     wishlisted: Boolean,
+    canSave: Boolean,
     busy: Boolean,
     onOpen: () -> Unit,
     onProfile: () -> Unit,
@@ -614,6 +602,7 @@ private fun MarketplaceProductCard(
             )
             IconButton(
                 onClick = onToggleWishlist,
+                enabled = canSave && !busy,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(NbDimens.space8)
@@ -625,7 +614,11 @@ private fun MarketplaceProductCard(
                 Icon(
                     imageVector = if (wishlisted) NbIcons.BookmarkFilled else NbIcons.Bookmark,
                     contentDescription = null,
-                    tint = if (wishlisted) NbTheme.colors.brandPink else NbTheme.colors.inkMuted,
+                    tint = when {
+                        !canSave -> NbTheme.colors.inkFaint
+                        wishlisted -> NbTheme.colors.brandPink
+                        else -> NbTheme.colors.inkMuted
+                    },
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -690,8 +683,8 @@ private fun MarketplaceProductCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            val location = product.city?.takeIf(String::isNotBlank) ?: product.sellerSchool
-            if (location.isNotBlank()) {
+            val location = product.city.cityOrNull() ?: product.sellerSchool.schoolOrNull()
+            if (location != null) {
                 Text(
                     text = location,
                     style = MaterialTheme.typography.labelSmall,
@@ -832,8 +825,7 @@ private fun MarketplaceToast(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MarketplaceAccessSheet(
-    request: MarketplaceAccessRequest,
+internal fun MarketplaceSignInSheet(
     onDismiss: () -> Unit,
     onContinue: () -> Unit,
 ) {
@@ -843,17 +835,17 @@ private fun MarketplaceAccessSheet(
             verticalArrangement = Arrangement.spacedBy(NbDimens.space12),
         ) {
             Text(
-                text = if (request == MarketplaceAccessRequest.SignIn) "Sign in to continue" else "Verify your student account",
+                text = "Sign in to continue",
                 style = MaterialTheme.typography.headlineSmall,
                 color = NbTheme.colors.ink,
             )
             Text(
-                text = if (request == MarketplaceAccessRequest.SignIn) "Sign in to view listing details and contact the seller." else "Student verification is required to save or list items.",
+                text = "Sign in to view and save listings, contact sellers, or list an item.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = NbTheme.colors.inkMuted,
             )
             NbButton(
-                text = if (request == MarketplaceAccessRequest.SignIn) "Sign in" else "Start verification",
+                text = "Sign in",
                 onClick = onContinue,
                 variant = NbButtonVariant.Primary,
                 modifier = Modifier.fillMaxWidth(),

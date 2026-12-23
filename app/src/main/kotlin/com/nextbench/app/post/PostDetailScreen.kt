@@ -54,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -73,6 +72,7 @@ import com.nextbench.data.firebase.PostVote
 import com.nextbench.data.model.ReportContentType
 import com.nextbench.data.model.PostReply
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.schoolOrNull
 import com.nextbench.core.common.formatRelativeTime
 import com.nextbench.core.designsystem.NbAvatar
 import com.nextbench.core.designsystem.NbBottomSheet
@@ -89,15 +89,12 @@ import com.nextbench.core.designsystem.NbTextField
 import com.nextbench.core.designsystem.NbTheme
 import com.nextbench.data.firebase.PostDetailRepository
 
-private enum class DetailAccessRequest { SignIn, Verify }
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun PostDetailScreen(
     user: UserData?,
     onOpenProfile: (String) -> Unit,
     onSignIn: () -> Unit,
-    onVerify: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PostDetailViewModel = hiltViewModel(),
     reportViewModel: ReportViewModel = hiltViewModel(),
@@ -106,20 +103,20 @@ fun PostDetailScreen(
     val reportState by reportViewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val composerFocusRequester = remember { FocusRequester() }
-    var accessRequest by remember { mutableStateOf<DetailAccessRequest?>(null) }
-    val viewer = remember(user?.uid, user?.verified) { DetailViewer(user) }
+    var showSignIn by remember(user?.uid) { mutableStateOf(false) }
+    val viewer = PostDetailViewer(user?.uid)
     val rows = remember(state.replies) { flattenReplies(state.replies) }
     val context = LocalContext.current
 
-    LaunchedEffect(user?.uid, user?.verified) { viewModel.syncViewer(user) }
+    LaunchedEffect(user) { viewModel.syncViewer(user) }
     LaunchedEffect(state.replyTarget?.id) {
-        if (state.replyTarget != null && viewer.verified) composerFocusRequester.requestFocus()
+        if (state.replyTarget != null && viewer.signedIn) composerFocusRequester.requestFocus()
     }
-    val requestComposer = {
-        when {
-            !viewer.signedIn -> accessRequest = DetailAccessRequest.SignIn
-            !viewer.verified -> accessRequest = DetailAccessRequest.Verify
-            else -> composerFocusRequester.requestFocus()
+    fun whenSignedIn(action: () -> Unit) {
+        if (viewer.signedIn) {
+            action()
+        } else {
+            showSignIn = true
         }
     }
 
@@ -135,36 +132,19 @@ fun PostDetailScreen(
         onVote = { vote, doubleTap ->
             when {
                 !viewer.signedIn -> {
-                    accessRequest = DetailAccessRequest.SignIn
-                    false
-                }
-                !viewer.verified -> {
-                    accessRequest = DetailAccessRequest.Verify
+                    showSignIn = true
                     false
                 }
                 doubleTap && vote == PostVote.Up && state.upvoted -> false
                 else -> viewModel.toggleVote(vote)
             }
         },
-        onSave = {
-            when {
-                !viewer.signedIn -> accessRequest = DetailAccessRequest.SignIn
-                else -> viewModel.toggleSave()
-            }
-        },
-        onStartReply = { reply ->
-            if (viewer.verified) viewModel.startReply(reply) else requestComposer()
-        },
-        onRequestComposer = requestComposer,
+        onSave = { whenSignedIn { viewModel.toggleSave() } },
+        onStartReply = { reply -> whenSignedIn { viewModel.startReply(reply) } },
+        onRequestComposer = { whenSignedIn { composerFocusRequester.requestFocus() } },
         onClearReplyTarget = viewModel::clearReplyTarget,
         onTextChanged = viewModel::setComposerText,
-        onSubmitReply = {
-            when {
-                !viewer.signedIn -> accessRequest = DetailAccessRequest.SignIn
-                !viewer.verified -> accessRequest = DetailAccessRequest.Verify
-                else -> viewModel.submitReply()
-            }
-        },
+        onSubmitReply = { whenSignedIn { viewModel.submitReply() } },
         onOpenAttachment = { url -> openExternal(context, url) },
         onReport = reportViewModel::open,
         canReport = viewer.signedIn &&
@@ -202,30 +182,22 @@ fun PostDetailScreen(
         }
     }
 
-    accessRequest?.let { request ->
-        DetailAccessSheet(
-            request = request,
-            onDismiss = { accessRequest = null },
+    if (showSignIn) {
+        DetailSignInSheet(
+            onDismiss = { showSignIn = false },
             onContinue = {
-                accessRequest = null
-                if (request == DetailAccessRequest.SignIn) onSignIn() else onVerify()
+                showSignIn = false
+                onSignIn()
             },
         )
     }
-}
-
-private data class DetailViewer(
-    val user: UserData?,
-) {
-    val signedIn: Boolean get() = user?.uid?.isNotBlank() == true
-    val verified: Boolean get() = user?.verified == true
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun PostDetailContent(
     state: PostDetailUiState,
-    viewer: DetailViewer,
+    viewer: PostDetailViewer,
     rows: List<ReplyRow>,
     listState: LazyListState,
     onRefresh: () -> Unit,
@@ -246,10 +218,7 @@ private fun PostDetailContent(
     modifier: Modifier = Modifier,
 ) {
     val pullState = rememberPullToRefreshState()
-    val interactionEnabled = when {
-        !viewer.signedIn || !viewer.verified -> true
-        else -> state.interactionsReady && !state.interactionBusy
-    }
+    val interactionEnabled = !viewer.signedIn || (state.interactionsReady && !state.interactionBusy)
 
     Column(
         modifier = modifier
@@ -458,7 +427,7 @@ private fun RepliesEmpty(onFocusComposer: () -> Unit) {
     NbEmptyState(
         icon = NbIcons.Reply,
         title = "Start the thread",
-        message = "Be the first verified student to add a thoughtful reply.",
+        message = "Be the first to reply.",
         modifier = Modifier.padding(horizontal = NbDimens.space16),
         action = {
             NbButton(
@@ -507,7 +476,7 @@ private fun ReplyCard(
     val reply = row.reply
     val author = reply.authorName.ifBlank { "Student" }
     val metadata = listOfNotNull(
-        reply.authorSchool.takeIf(String::isNotBlank),
+        reply.authorSchool.schoolOrNull(),
         reply.createdAt?.toDate()?.time?.let(::formatRelativeTime),
     ).joinToString("  |  ")
     Row(
@@ -593,7 +562,7 @@ private fun ReplyCard(
 
 @Composable
 private fun DetailComposer(
-    viewer: DetailViewer,
+    viewer: PostDetailViewer,
     state: PostDetailUiState,
     onTextChanged: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -637,50 +606,35 @@ private fun DetailComposer(
                 }
             }
 
-            when {
-                !viewer.signedIn -> ComposerAccessRow(
-                    icon = NbIcons.Profile,
-                    title = "Sign in to reply",
-                    action = "Sign in",
-                    onClick = onSubmit,
-                )
-                !viewer.verified -> ComposerAccessRow(
-                    icon = NbIcons.Shield,
-                    title = "Verify your student account to reply",
-                    action = "Verify",
-                    onClick = onSubmit,
-                )
-                else -> VerifiedComposer(
+            if (viewer.signedIn) {
+                ReplyComposer(
                     state = state,
                     onTextChanged = onTextChanged,
                     onSubmit = onSubmit,
                     focusRequester = focusRequester,
                 )
+            } else {
+                SignInToReplyRow(onClick = onSubmit)
             }
         }
     }
 }
 
 @Composable
-private fun ComposerAccessRow(
-    icon: ImageVector,
-    title: String,
-    action: String,
-    onClick: () -> Unit,
-) {
+private fun SignInToReplyRow(onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(NbDimens.space8),
     ) {
-        Icon(icon, contentDescription = null, tint = NbTheme.colors.brandTeal, modifier = Modifier.size(20.dp))
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = NbTheme.colors.inkMuted, modifier = Modifier.weight(1f))
-        NbButton(text = action, onClick = onClick, variant = NbButtonVariant.Secondary)
+        Icon(NbIcons.Profile, contentDescription = null, tint = NbTheme.colors.brandTeal, modifier = Modifier.size(20.dp))
+        Text("Sign in to reply", style = MaterialTheme.typography.bodyMedium, color = NbTheme.colors.inkMuted, modifier = Modifier.weight(1f))
+        NbButton(text = "Sign in", onClick = onClick, variant = NbButtonVariant.Secondary)
     }
 }
 
 @Composable
-private fun VerifiedComposer(
+private fun ReplyComposer(
     state: PostDetailUiState,
     onTextChanged: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -791,8 +745,7 @@ private fun DetailError(message: String, onRetry: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailAccessSheet(
-    request: DetailAccessRequest,
+private fun DetailSignInSheet(
     onDismiss: () -> Unit,
     onContinue: () -> Unit,
 ) {
@@ -810,27 +763,23 @@ private fun DetailAccessSheet(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = if (request == DetailAccessRequest.SignIn) NbIcons.Profile else NbIcons.Shield,
+                    imageVector = NbIcons.Profile,
                     contentDescription = null,
                     tint = NbTheme.colors.brandTeal,
                 )
             }
             Text(
-                text = if (request == DetailAccessRequest.SignIn) "Join the conversation" else "Verify your student account",
+                text = "Join the conversation",
                 style = MaterialTheme.typography.titleLarge,
                 color = NbTheme.colors.ink,
             )
             Text(
-                text = if (request == DetailAccessRequest.SignIn) {
-                    "Sign in to read replies and take part in your campus community."
-                } else {
-                    "Verification keeps replies accountable and the community useful."
-                },
+                text = "Sign in to read replies and add your own.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = NbTheme.colors.inkMuted,
             )
             NbButton(
-                text = if (request == DetailAccessRequest.SignIn) "Sign in" else "Verify now",
+                text = "Sign in",
                 onClick = onContinue,
                 modifier = Modifier.fillMaxWidth(),
                 variant = NbButtonVariant.Secondary,

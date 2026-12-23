@@ -1,9 +1,6 @@
 package com.nextbench.app.legal
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nextbench.core.designsystem.NbDimens
@@ -33,15 +29,22 @@ import com.nextbench.core.designsystem.NbIcons
 import com.nextbench.core.designsystem.NbLogo
 import com.nextbench.core.designsystem.NbTheme
 
-enum class LegalDocument { Terms, Privacy }
+enum class LegalDocument { Terms, Privacy, DataStorage }
 
 @Composable
 fun LegalDocumentScreen(document: LegalDocument, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val content = when (document) {
         LegalDocument.Terms -> TermsContent
         LegalDocument.Privacy -> PrivacyContent
+        LegalDocument.DataStorage -> PrivacyContent.copy(
+            shortTitle = "Data storage",
+            title = "Data storage and retention",
+            introduction = "These sections of the Privacy Policy explain where data is stored and how long we keep it.",
+            sections = PrivacyContent.sections.filter { section ->
+                section.title.substringBefore('.') in setOf("3", "4", "5", "9")
+            },
+        )
     }
-    val context = LocalContext.current
 
     Column(modifier = modifier.fillMaxSize().background(NbTheme.colors.surfaceBase).statusBarsPadding()) {
         Row(
@@ -71,23 +74,6 @@ fun LegalDocumentScreen(document: LegalDocument, onBack: () -> Unit, modifier: M
             }
             items(content.sections, key = LegalSection::title) { section ->
                 LegalSectionContent(section)
-            }
-            item(key = "contact") {
-                Column(verticalArrangement = Arrangement.spacedBy(NbDimens.space12)) {
-                    HorizontalDivider(color = NbTheme.colors.border)
-                    Text("Questions or privacy requests", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = NbTheme.colors.ink)
-                    Text("Contact nextbench@loreto.edu. We aim to respond to verified requests within 30 days.", style = MaterialTheme.typography.bodyMedium, color = NbTheme.colors.inkMuted)
-                    Row(
-                        modifier = Modifier.clickable {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:nextbench@loreto.edu"))) }
-                        }.padding(vertical = NbDimens.space8),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(NbDimens.space8),
-                    ) {
-                        Icon(NbIcons.Messages, contentDescription = null, tint = NbTheme.colors.brandTeal, modifier = Modifier.size(20.dp))
-                        Text("Email NextBench", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = NbTheme.colors.brandTeal)
-                    }
-                }
             }
         }
     }
@@ -138,15 +124,14 @@ private fun bullets(vararg items: String, subtitle: String? = null) = LegalBlock
 private val TermsContent = LegalContent(
     shortTitle = "Terms",
     title = "Terms of Service",
-    lastUpdated = "May 12, 2026",
+    lastUpdated = "December 23, 2026",
     introduction = "Please read these Terms of Service carefully before using the NextBench platform. By creating an account or using any part of our service, you agree to be bound by these terms in their entirety.",
     icon = NbIcons.Shield,
     sections = listOf(
         LegalSection("1. Eligibility", listOf(
             paragraph("NextBench is exclusively available to currently enrolled students of participating schools. By creating an account, you confirm that you are a genuine student of one of the listed institutions and that you are at least 13 years of age."),
-            paragraph("All accounts must be verified via a valid, unaltered student ID card and a live selfie. Accounts found to be created with forged, expired, or borrowed identification will be permanently banned and reported to the relevant school administration."),
             paragraph("NextBench reserves the right to refuse or revoke access to any user at its sole discretion, particularly in cases of suspected fraud, abuse, or violation of these Terms."),
-            paragraph("By creating an account, you expressly consent to AI-based identity verification, including analysis of your student ID card and selfie, and to the collection, processing, and storage of your personal data as described in our Privacy Policy. If you do not consent to these practices, you may not use the platform."),
+            paragraph("Creating a student account in the Android app does not require a school ID or a selfie. Our Privacy Policy describes how we use your account information."),
         )),
         LegalSection("2. Account Responsibility", listOf(
             paragraph("You are solely responsible for all activity that occurs under your account. You must not share your login credentials or allow others to access your account."),
@@ -177,7 +162,7 @@ private val TermsContent = LegalContent(
         )),
         LegalSection("7. Account Termination", listOf(
             paragraph("We reserve the right to suspend or permanently terminate your account at any time, with or without notice, for any violation of these Terms."),
-            paragraph("You may request deletion of your account by contacting us at the email address provided in the Privacy Policy. Upon deletion, your personal data will be removed from active databases within 30 days, subject to legal retention requirements."),
+            paragraph("To request account deletion in the app, open You, then Settings and select Delete account. Upon deletion, your personal data will be removed from active databases within 30 days, subject to legal retention requirements."),
             paragraph("Upon termination, your active listings will be removed from the marketplace. Completed transaction records may be retained as required by law."),
         )),
         LegalSection("8. Governing Law", listOf(
@@ -195,19 +180,19 @@ private val TermsContent = LegalContent(
 private val PrivacyContent = LegalContent(
     shortTitle = "Privacy",
     title = "Privacy Policy",
-    lastUpdated = "May 12, 2026",
+    lastUpdated = "December 23, 2026",
     introduction = "NextBench is built on trust. This Privacy Policy explains what data we collect, why we collect it, and how we protect it. We use plain language because you deserve to understand what happens with your information.",
     icon = NbIcons.Shield,
     sections = listOf(
         LegalSection("1. Information We Collect", listOf(
             paragraph("We collect the following categories of personal data when you use NextBench:"),
-            bullets("Full name", "Email address", "Profile photo", "School or institution name", subtitle = "Account Information"),
-            bullets("A photo of your student ID card", "A selfie holding your student ID card", subtitle = "Verification Documents"),
+            bullets("Full name", "Email address", "Profile photo", "School and city, if provided", subtitle = "Account Information"),
+            bullets("Registration documents for organization accounts", "Student ID photos and selfies previously submitted for verification, if any", subtitle = "Verification Documents"),
             bullets("Product listings, including photos, descriptions, and pricing", "Messaging data, including text and shared media", "Wishlist items and notification preferences", "Account and activity timestamps", subtitle = "Listing and Activity Data"),
             bullets("Device, browser, and operating system information", "IP address for security and abuse prevention", "Local app storage used for sessions and preferences", subtitle = "Technical Data"),
         )),
         LegalSection("2. How We Use Your Information", listOf(
-            bullets("Verify identity and school enrollment", "Display profiles and listings to eligible users", "Facilitate communication between members", "Send account, listing, and message notifications", subtitle = "Core Service Delivery"),
+            bullets("Sign you in and manage your account", "Display profiles and listings to eligible users", "Facilitate communication between members", "Send account, listing, and message notifications", subtitle = "Core Service Delivery"),
             bullets("Detect and prevent fraud, abuse, and prohibited activity", "Review identity documents to maintain trust", "Investigate reported violations", subtitle = "Safety and Security"),
             bullets("Analyse aggregate, anonymised usage patterns", "Diagnose technical errors and performance issues", subtitle = "Platform Improvement"),
             paragraph("We do not sell, rent, or trade your personal data to third parties for marketing purposes. We do not use your data for advertising."),
@@ -215,11 +200,11 @@ private val PrivacyContent = LegalContent(
         LegalSection("3. Data Storage and Third-Party Services", listOf(
             paragraph("Your data is processed and stored using trusted infrastructure providers that are bound by their own privacy commitments and data processing agreements."),
             bullets("Used for authentication, Firestore data, messaging, and cloud services", "Data is stored on Google Cloud infrastructure", "Governed by Google's Privacy Policy and Cloud Data Processing Addendum", subtitle = "Firebase and Google Cloud"),
-            bullets("Used for secure storage and delivery of product images, chat files, and verification photos", "Media is processed and delivered through Cloudinary infrastructure", "Governed by Cloudinary's Privacy Policy", subtitle = "Cloudinary"),
+            bullets("Used for secure storage and delivery of product images and chat files", "Media is processed and delivered through Cloudinary infrastructure", "Governed by Cloudinary's Privacy Policy", subtitle = "Cloudinary"),
             bullets("Used to host and serve the NextBench website", "Governed by Vercel's Privacy Policy", subtitle = "Vercel"),
         )),
         LegalSection("4. Verification Document Handling", listOf(
-            paragraph("Verification photos, including student ID cards and selfies, are treated as sensitive personal data."),
+            paragraph("The Android app does not collect student ID photos or selfies for verification. Previously submitted documents and organization registration documents are sensitive personal data."),
             bullets("Visible only to authorised NextBench administrators for identity verification", "Never displayed to other users", "Stored in access-controlled cloud infrastructure", "Not used for advertising or unrelated purposes", subtitle = "Access and Use"),
             bullets("Retained while your account remains active when needed for re-verification", "Deleted within 30 days of a verified account deletion request", subtitle = "Retention"),
         )),
@@ -247,10 +232,10 @@ private val PrivacyContent = LegalContent(
             paragraph("No system is completely secure. If a breach affects your rights, we will notify you as required by applicable law."),
         )),
         LegalSection("10. Contact Us", listOf(
-            paragraph("For questions, concerns, data requests, or privacy complaints, contact nextbench@loreto.edu."),
+            paragraph("For privacy questions or data requests, use the contact details under App support on the NextBench Google Play listing. To delete your account, open You, then Settings and select Delete account."),
         )),
         LegalSection("11. Your Consent", listOf(
-            bullets("Collection and processing of account, school, profile, ID card, and selfie data as described here", "AI-assisted analysis of ID and selfie data for verification", "Secure storage with the providers described above", "Retention for the periods described in this policy", "In-app communications and service notifications", subtitle = "What You Consent To"),
+            bullets("Collection and processing of account and profile details and any organization documents you provide", "Secure storage with the providers described above", "Retention for the periods described in this policy", "In-app communications and service notifications", subtitle = "What You Consent To"),
             bullets("You may withdraw consent by requesting account deletion", "Withdrawal does not affect processing that occurred lawfully before withdrawal", "Do not create an account if you do not agree", "You may request access or correction at any time", subtitle = "Your Rights Regarding Consent"),
         )),
     ),

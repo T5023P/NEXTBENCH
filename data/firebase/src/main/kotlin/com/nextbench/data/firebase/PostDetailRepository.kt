@@ -8,6 +8,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.nextbench.data.model.Post
 import com.nextbench.data.model.PostReply
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.schoolOrNull
 import java.util.Date
 import javax.inject.Inject
 import javax.inject.Provider
@@ -72,7 +73,6 @@ class PostDetailRepository @Inject constructor(
         ensureConfigured()
         val uid = requireNotNull(auth.currentUser?.uid) { "Sign in to reply." }
         require(author.uid == uid) { "Your account changed. Try again." }
-        require(author.verified) { "Verify your student identity before replying." }
         val normalizedContent = content.trim()
         require(normalizedContent.isNotEmpty()) { "Write a reply first." }
         require(normalizedContent.length <= ReplyCharacterLimit) {
@@ -90,7 +90,7 @@ class PostDetailRepository @Inject constructor(
             content = normalizedContent,
             authorId = uid,
             authorName = author.name.ifBlank { author.email.substringBefore('@').ifBlank { "Student" } },
-            authorSchool = author.school.ifBlank { "Unknown School" },
+            authorSchool = author.school.schoolOrNull().orEmpty(),
             authorProfilePicture = author.profilePicture,
             parentId = parent?.id,
         )

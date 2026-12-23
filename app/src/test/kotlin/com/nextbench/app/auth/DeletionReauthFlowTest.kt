@@ -20,6 +20,24 @@ import org.junit.Test
  */
 class DeletionReauthFlowTest {
 
+    @Test
+    fun onlyTheOriginalAccountCanResumeDeletion() {
+        assertTrue(canResumeDeletion("first", "first"))
+        assertFalse(canResumeDeletion("first", "other"))
+        assertFalse(canResumeDeletion("first", null))
+        assertFalse(canResumeDeletion(null, null))
+        assertFalse(canResumeDeletion(null, "first"))
+    }
+
+    @Test
+    fun googleNeverCreatesAProfileDuringReauthentication() {
+        val signup = AuthUiState(mode = OtpMode.Signup, name = "Ada")
+        assertEquals(null, signup.googleSignupData("first"))
+        assertEquals(null, AuthUiState().googleSignupData("first"))
+        assertEquals("Ada", signup.googleSignupData(null)?.name)
+        assertNotNull(AuthUiState().googleSignupData(null))
+    }
+
     private val failure = { kind: AuthFailureKind -> AuthResult.Failure(AuthFailure(kind, "message")) }
 
     @Test

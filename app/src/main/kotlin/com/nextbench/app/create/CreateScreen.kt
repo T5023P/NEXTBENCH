@@ -86,6 +86,7 @@ import com.nextbench.data.firebase.PostPrivacy
 import com.nextbench.data.firebase.PostComposerRepository
 import com.nextbench.data.firebase.PostType
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.schoolOrNull
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -194,7 +195,7 @@ private fun CreateChooser(
                 title = "Start a post",
                 message = "Ask a question, share notes, announce an event, or say what is on your mind.",
                 accent = NbTheme.colors.brandPink,
-                badge = if (user?.verified == true) "Ready to publish" else "Verification required",
+                badge = if (user?.uid.isNullOrBlank()) "Sign in to post" else "Community",
                 onClick = onPost,
             )
         }
@@ -218,7 +219,7 @@ private fun CreateChooser(
                     Icon(NbIcons.Shield, contentDescription = null, tint = NbTheme.colors.brandTeal, modifier = Modifier.size(20.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(NbDimens.space4)) {
                         Text("Keep it useful and respectful", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = NbTheme.colors.ink)
-                        Text("Verified members make NextBench feel safer for everyone.", style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted)
+                        Text("Ask before sharing someone else’s photos or personal details.", style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted)
                     }
                 }
             }
@@ -295,7 +296,9 @@ private fun PostComposer(
                     NbAvatar(imageUrl = user?.profilePicture, name = user?.name ?: "Student", size = NbDimens.avatarLg)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(NbDimens.space2)) {
                         Text(if (state.type == PostType.Confession && state.anonymous) user?.anonymousPersonaName ?: "Anonymous" else user?.name ?: "Student", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = NbTheme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(user?.school ?: "Your campus", style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        user?.school.schoolOrNull()?.let { school ->
+                            Text(school, style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }

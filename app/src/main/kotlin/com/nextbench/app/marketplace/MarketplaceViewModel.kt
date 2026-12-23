@@ -7,6 +7,8 @@ import com.nextbench.data.firebase.MarketplaceCursor
 import com.nextbench.data.firebase.MarketplaceRepository
 import com.nextbench.data.model.Product
 import com.nextbench.data.model.ProductStatus
+import com.nextbench.data.model.cityOrNull
+import com.nextbench.data.model.schoolOrNull
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -19,7 +21,6 @@ import kotlinx.coroutines.launch
 @Immutable
 data class MarketplaceViewer(
     val uid: String? = null,
-    val verified: Boolean = false,
 ) {
     val signedIn: Boolean get() = !uid.isNullOrBlank()
 }
@@ -120,11 +121,19 @@ class MarketplaceViewModel @Inject constructor(
     }
 
     fun refresh() {
+        retryWishlistIfNeeded()
         loadFirstPage(clearContent = false)
     }
 
     fun retry() {
+        retryWishlistIfNeeded()
         loadFirstPage(clearContent = state.value.products.isEmpty())
+    }
+
+    private fun retryWishlistIfNeeded() {
+        val uid = viewer.uid?.takeIf(String::isNotBlank) ?: return
+        val snapshot = state.value
+        if (!snapshot.interactionsReady && !snapshot.isLoadingWishlist) loadWishlist(uid)
     }
 
     fun loadMore() {
@@ -161,8 +170,9 @@ class MarketplaceViewModel @Inject constructor(
 
     fun toggleWishlist(productId: String): Boolean {
         val snapshot = state.value
-        if (!viewer.signedIn || !viewer.verified || !snapshot.interactionsReady || productId in snapshot.busyProductIds) return false
-        if (snapshot.products.none { it.id == productId }) return false
+        if (!snapshot.interactionsReady || productId in snapshot.busyProductIds) return false
+        val product = snapshot.products.firstOrNull { it.id == productId } ?: return false
+        if (!product.canInteractAsBuyer(viewer.uid)) return false
 
         val wasWishlisted = productId in snapshot.wishlistProductIds
         val willWishlist = !wasWishlisted
@@ -335,8 +345,8 @@ internal fun filterAndSortProducts(
                 product.condition,
                 product.description,
                 product.sellerName,
-                product.sellerSchool,
-                product.city.orEmpty(),
+                product.sellerSchool.schoolOrNull().orEmpty(),
+                product.city.cityOrNull().orEmpty(),
             ).any { it.lowercase().contains(term) }
         }
         .let { sequence ->

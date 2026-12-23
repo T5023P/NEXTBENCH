@@ -330,7 +330,7 @@ private fun ClubInviteCard(context: Context, club: Club, isLead: Boolean) {
                 NbButton("Copy", onClick = { copyToClipboard(context, link) }, modifier = Modifier.weight(1f), variant = NbButtonVariant.Secondary)
                 NbButton("Share", onClick = { shareInvite(context, link) }, modifier = Modifier.weight(1f), variant = NbButtonVariant.Ghost)
             }
-            Text(if (isLead) "Share this link with verified students you trust." else "Ask the club lead for a fresh invite if this link expires.", style = MaterialTheme.typography.labelSmall, color = NbTheme.colors.inkMuted)
+            Text(if (isLead) "Only share this link with people you trust." else "Ask the club lead for a fresh invite if this link expires.", style = MaterialTheme.typography.labelSmall, color = NbTheme.colors.inkMuted)
         }
     }
 }

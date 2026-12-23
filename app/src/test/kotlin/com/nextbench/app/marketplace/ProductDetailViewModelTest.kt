@@ -3,6 +3,7 @@ package com.nextbench.app.marketplace
 import com.nextbench.data.model.Product
 import com.nextbench.data.model.ProductStatus
 import com.nextbench.data.model.UserData
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,23 +11,46 @@ import org.junit.Test
 class ProductDetailViewModelTest {
 
     @Test
-    fun `available listing exposes buyer actions only to verified students`() {
+    fun `new buyers can act on an available listing without school verification`() {
+        val product = Product(id = "p", sellerId = "seller", status = ProductStatus.Available.raw)
+        val buyer = UserData(uid = "buyer", school = "", verified = false)
+        val policy = productActionPolicy(product, buyer)
+
+        assertTrue(policy.canReserve)
+        assertTrue(policy.canContactSeller)
+        assertTrue(policy.canWishlist)
+        assertFalse(policy.canEdit)
+        assertEquals(policy, productActionPolicy(product, buyer.copy(verified = true)))
+    }
+
+    @Test
+    fun `a missing or blank account grants no actions`() {
         val product = Product(id = "p", sellerId = "seller", status = ProductStatus.Available.raw)
 
-        val verified = productActionPolicy(product, UserData(uid = "buyer", verified = true))
-        val unverified = productActionPolicy(product, UserData(uid = "buyer", verified = false))
+        assertEquals(ProductActionPolicy(), productActionPolicy(product, null))
+        assertEquals(ProductActionPolicy(), productActionPolicy(product, UserData(uid = " ", verified = true)))
+        assertEquals(ProductActionPolicy(), productActionPolicy(product.copy(sellerId = ""), UserData(uid = "buyer")))
+        assertFalse(product.canInteractAsBuyer(null))
+        assertFalse(product.canInteractAsBuyer(" "))
+        assertFalse(product.canInteractAsBuyer("seller"))
+    }
 
-        assertTrue(verified.canReserve)
-        assertTrue(verified.canContactSeller)
-        assertTrue(verified.canWishlist)
-        assertFalse(unverified.canReserve)
-        assertFalse(unverified.canContactSeller)
-        assertFalse(unverified.canWishlist)
+    @Test
+    fun `other buyers cannot cancel an existing reservation or claim a sale`() {
+        val product = Product(id = "p", sellerId = "seller", status = ProductStatus.Reserved.raw, reservedById = "buyer")
+        val buyer = productActionPolicy(product, UserData(uid = "buyer"))
+        val other = productActionPolicy(product, UserData(uid = "other"))
+
+        assertTrue(buyer.canCancelReservation)
+        assertFalse(buyer.canMarkSold)
+        assertFalse(other.canCancelReservation)
+        assertFalse(other.canMarkSold)
+        assertFalse(other.canReserve)
     }
 
     @Test
     fun `seller controls follow firestore status transitions`() {
-        val seller = UserData(uid = "seller", verified = true)
+        val seller = UserData(uid = "seller")
         val available = productActionPolicy(
             Product(id = "p", sellerId = "seller", status = ProductStatus.Available.raw),
             seller,
@@ -39,6 +63,8 @@ class ProductDetailViewModelTest {
         assertTrue(available.canEdit)
         assertFalse(available.canMarkSold)
         assertFalse(available.canReserve)
+        assertFalse(available.canContactSeller)
+        assertFalse(available.canWishlist)
         assertTrue(reserved.canMarkSold)
         assertTrue(reserved.canCancelReservation)
         assertFalse(reserved.canEdit)
@@ -53,9 +79,9 @@ class ProductDetailViewModelTest {
             status = ProductStatus.Sold.raw,
         )
 
-        assertTrue(productActionPolicy(product, UserData(uid = "buyer", verified = true)).canReview)
-        assertFalse(productActionPolicy(product, UserData(uid = "other", verified = true)).canReview)
-        assertFalse(productActionPolicy(product, UserData(uid = "seller", verified = true)).canReview)
+        assertTrue(productActionPolicy(product, UserData(uid = "buyer")).canReview)
+        assertFalse(productActionPolicy(product, UserData(uid = "other")).canReview)
+        assertFalse(productActionPolicy(product, UserData(uid = "seller")).canReview)
     }
 
     @Test
@@ -63,7 +89,7 @@ class ProductDetailViewModelTest {
         listOf(ProductStatus.Pending, ProductStatus.Rejected).forEach { status ->
             val policy = productActionPolicy(
                 Product(id = "p", sellerId = "seller", status = status.raw),
-                UserData(uid = "buyer", verified = true),
+                UserData(uid = "buyer"),
             )
 
             assertFalse(policy.canReserve)

@@ -101,11 +101,10 @@ import com.nextbench.data.model.Poll
 import com.nextbench.data.model.Post
 import com.nextbench.data.model.Product
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.schoolOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-
-private enum class FeedAccessRequest { SignIn, Verify }
 
 private data class ScrollPosition(val index: Int, val offset: Int)
 
@@ -165,7 +164,6 @@ fun CommunityScreen(
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onSignIn: () -> Unit,
-    onVerify: () -> Unit,
     onOpenProduct: (String) -> Unit,
     onChromeVisibilityChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -175,11 +173,9 @@ fun CommunityScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val storyState by storyViewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    var accessRequest by remember { mutableStateOf<FeedAccessRequest?>(null) }
+    var showSignIn by remember(user?.uid) { mutableStateOf(false) }
     var storyAuthorIndex by remember { mutableStateOf<Int?>(null) }
-    val viewer = remember(user?.uid, user?.verified) {
-        FeedViewer(uid = user?.uid, verified = user?.verified == true)
-    }
+    val viewer = FeedViewer(uid = user?.uid)
     val storyPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let(storyViewModel::prepareMedia)
     }
@@ -231,11 +227,7 @@ fun CommunityScreen(
         onVote = { postId, vote, doubleTap ->
             when {
                 !viewer.signedIn -> {
-                    accessRequest = FeedAccessRequest.SignIn
-                    false
-                }
-                !viewer.verified -> {
-                    accessRequest = FeedAccessRequest.Verify
+                    showSignIn = true
                     false
                 }
                 doubleTap && postId in state.upvotedPostIds -> false
@@ -244,20 +236,20 @@ fun CommunityScreen(
         },
         onSave = { postId ->
             if (!viewer.signedIn) {
-                accessRequest = FeedAccessRequest.SignIn
+                showSignIn = true
             } else {
                 viewModel.toggleSave(postId)
             }
         },
-        onRequestSignIn = { accessRequest = FeedAccessRequest.SignIn },
+        onRequestSignIn = { showSignIn = true },
         onRetryInteractions = viewModel::retryInteractions,
         onOpenStory = { index -> storyAuthorIndex = index },
         onRetryStories = storyViewModel::refresh,
         onAddStory = {
-            when {
-                !viewer.signedIn -> accessRequest = FeedAccessRequest.SignIn
-                !viewer.verified -> accessRequest = FeedAccessRequest.Verify
-                else -> storyPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            if (viewer.signedIn) {
+                storyPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            } else {
+                showSignIn = true
             }
         },
         modifier = modifier,
@@ -272,16 +264,12 @@ fun CommunityScreen(
         )
     }
 
-    accessRequest?.let { request ->
-        FeedAccessSheet(
-            request = request,
-            onDismiss = { accessRequest = null },
+    if (showSignIn) {
+        FeedSignInSheet(
+            onDismiss = { showSignIn = false },
             onContinue = {
-                accessRequest = null
-                when (request) {
-                    FeedAccessRequest.SignIn -> onSignIn()
-                    FeedAccessRequest.Verify -> onVerify()
-                }
+                showSignIn = false
+                onSignIn()
             },
         )
     }
@@ -1077,7 +1065,7 @@ private fun PostHeader(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val metadata = listOfNotNull(
                     post.createdAt?.toDate()?.time?.let(::formatRelativeTime),
-                    post.school.takeIf(String::isNotBlank),
+                    post.school.schoolOrNull(),
                 ).joinToString("  |  ")
                 Text(
                     text = metadata,
@@ -1547,8 +1535,7 @@ private fun FeedPaginationRetry(onRetry: () -> Unit) {
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun FeedAccessSheet(
-    request: FeedAccessRequest,
+private fun FeedSignInSheet(
     onDismiss: () -> Unit,
     onContinue: () -> Unit,
 ) {
@@ -1566,29 +1553,25 @@ private fun FeedAccessSheet(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = if (request == FeedAccessRequest.SignIn) NbIcons.Profile else NbIcons.Shield,
+                    imageVector = NbIcons.Profile,
                     contentDescription = null,
                     tint = NbTheme.colors.brandTeal,
                 )
             }
             Text(
-                text = if (request == FeedAccessRequest.SignIn) "Join the conversation" else "Verify your student account",
+                text = "Join the conversation",
                 style = MaterialTheme.typography.titleLarge,
                 color = NbTheme.colors.ink,
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = if (request == FeedAccessRequest.SignIn) {
-                    "Sign in to like posts, save ideas, and participate in your campus community."
-                } else {
-                    "Student verification keeps likes and dislikes accountable while preserving anonymous posting."
-                },
+                text = "Sign in to like posts, save them for later, and share stories.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = NbTheme.colors.inkMuted,
                 textAlign = TextAlign.Center,
             )
             NbButton(
-                text = if (request == FeedAccessRequest.SignIn) "Sign in" else "Verify now",
+                text = "Sign in",
                 onClick = onContinue,
                 modifier = Modifier.fillMaxWidth(),
                 variant = NbButtonVariant.Secondary,

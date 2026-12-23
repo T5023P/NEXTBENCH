@@ -77,7 +77,6 @@ class PublicProfileRepository @Inject constructor(
     suspend fun toggleFollow(targetId: String, viewer: UserData): Result<Boolean> = runCatching {
         ensureConfigured()
         requireAuthenticated(viewer.uid)
-        require(viewer.verified) { "Verify your profile before following people." }
         require(targetId.isNotBlank() && targetId != viewer.uid) { "This profile cannot be followed." }
         require(!hasBlockRelationship(viewer.uid, targetId)) { "You cannot follow this member." }
 

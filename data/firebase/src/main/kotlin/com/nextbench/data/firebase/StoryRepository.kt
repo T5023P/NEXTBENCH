@@ -127,7 +127,6 @@ class StoryRepository @Inject constructor(
         ensureConfigured()
         val firebaseUser = requireNotNull(auth.currentUser) { "Sign in to share a story." }
         require(firebaseUser.uid == user.uid) { "Your session changed. Try again." }
-        require(user.verified) { "Verify your profile before sharing stories." }
         require(draft.file.exists() && draft.file.length() > 0L) { "Choose a valid photo or video." }
 
         val mediaType = if (draft.mimeType.startsWith("video/")) StoryMediaType.Video else StoryMediaType.Image

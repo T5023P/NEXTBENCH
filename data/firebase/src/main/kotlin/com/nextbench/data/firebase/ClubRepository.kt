@@ -12,6 +12,7 @@ import com.nextbench.data.model.MessageStatus
 import com.nextbench.data.model.MessageType
 import com.nextbench.data.model.UserData
 import com.nextbench.data.model.VideoAttachment
+import com.nextbench.data.model.schoolOrNull
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Provider
@@ -46,6 +47,7 @@ class ClubRepository @Inject constructor(
     }
 
     fun observePublicClubs(uid: String, school: String?, city: String?): Flow<List<Club>> = configuredFlow(uid) {
+        val viewerSchool = school.schoolOrNull()
         refs.clubs
             .whereEqualTo("type", "public")
             .limit(PublicClubQueryLimit)
@@ -55,7 +57,7 @@ class ClubRepository @Inject constructor(
                     .mapNotNull { it.toClub() }
                     .filterNot { uid in it.memberIds }
                     .sortedWith(
-                        compareByDescending<Club> { it.school.isNotBlank() && it.school.equals(school.orEmpty(), ignoreCase = true) }
+                        compareByDescending<Club> { viewerSchool != null && it.school.equals(viewerSchool, ignoreCase = true) }
                             .thenByDescending { it.city?.equals(city.orEmpty(), ignoreCase = true) == true }
                             .thenByDescending { it.memberCount }
                             .thenByDescending { it.clubActivityMillis() },
@@ -107,9 +109,6 @@ class ClubRepository @Inject constructor(
     ): Result<String> = runCatching {
         ensureConfigured()
         requireAuthenticated(creator.uid)
-        require(creator.verified) {
-            "Verify your student account before creating a club."
-        }
         val normalizedName = name.trim()
         val normalizedDescription = description.trim()
         require(normalizedName.length in 2..100) { "Club names must be between 2 and 100 characters." }
@@ -649,7 +648,7 @@ internal fun clubCreationPayload(
     "lastSenderName" to "",
     "createdAt" to FieldValue.serverTimestamp(),
     "updatedAt" to FieldValue.serverTimestamp(),
-    "school" to creator.school.trim().ifBlank { null },
+    "school" to creator.school.schoolOrNull(),
     "city" to creator.city.trim().ifBlank { null },
     "tags" to emptyList<String>(),
     "unreadBy" to emptyList<String>(),

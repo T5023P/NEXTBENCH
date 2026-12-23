@@ -8,9 +8,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.nextbench.app.navigation.NbRoute
 import com.nextbench.data.firebase.SessionState
-import com.nextbench.data.model.VerificationStatus
 
-enum class RouteRequirement { Public, SignedIn, Verified }
+enum class RouteRequirement { Public, SignedIn }
 
 internal sealed interface GateDecision {
     data object Allow : GateDecision
@@ -21,7 +20,7 @@ internal sealed interface GateDecision {
 internal sealed interface GateSession {
     data object Loading : GateSession
     data object SignedOut : GateSession
-    data class SignedIn(val verified: Boolean) : GateSession
+    data object SignedIn : GateSession
 }
 
 fun requirementForRoute(path: String?): RouteRequirement = when {
@@ -29,11 +28,11 @@ fun requirementForRoute(path: String?): RouteRequirement = when {
     path == NbRoute.Profile.path || path == NbRoute.Wishlist.path || path == NbRoute.Notifications.path || path == NbRoute.Clubs.path ||
         // Admin is a signed-in destination; the admin claim itself is verified on the screen.
         path == NbRoute.Admin.path ||
-        path == NbRoute.Invite.path || path == NbRoute.Verification.path || path.startsWith("product/") ||
+        path == NbRoute.Invite.path || path.startsWith("product/") ||
         path.startsWith("profile/") || path.startsWith("u/") || path.startsWith("club/") -> RouteRequirement.SignedIn
     path == NbRoute.Create.path || path == NbRoute.Sell.path || path == NbRoute.Messages.path || path == NbRoute.Share.path ||
         path.startsWith("edit-item/") || path.startsWith("messages/") ||
-        path.startsWith("chat/") -> RouteRequirement.Verified
+        path.startsWith("chat/") -> RouteRequirement.SignedIn
     else -> RouteRequirement.Public
 }
 
@@ -41,23 +40,17 @@ internal fun gateDecision(
     requirement: RouteRequirement,
     session: GateSession,
 ): GateDecision {
-    val signedIn = session as? GateSession.SignedIn
     return when {
-        requirement == RouteRequirement.Public -> GateDecision.Allow
+        requirement == RouteRequirement.Public || session == GateSession.SignedIn -> GateDecision.Allow
         session == GateSession.Loading -> GateDecision.Wait
-        session == GateSession.SignedOut -> GateDecision.Redirect(NbRoute.Login.path)
-        requirement == RouteRequirement.Verified && signedIn?.verified != true ->
-            GateDecision.Redirect(NbRoute.Verification.path)
-        else -> GateDecision.Allow
+        else -> GateDecision.Redirect(NbRoute.Login.path)
     }
 }
 
 private fun SessionState.toGateSession(): GateSession = when (this) {
     SessionState.Loading -> GateSession.Loading
     SessionState.SignedOut -> GateSession.SignedOut
-    is SessionState.SignedIn -> GateSession.SignedIn(
-        verified = userData?.verified == true,
-    )
+    is SessionState.SignedIn -> GateSession.SignedIn
 }
 
 @Composable
@@ -82,6 +75,3 @@ fun AuthGate(
 
     if (decision == GateDecision.Allow) content()
 }
-
-fun verificationStatus(userData: com.nextbench.data.model.UserData?): VerificationStatus =
-    VerificationStatus.from(userData?.verificationStatus)

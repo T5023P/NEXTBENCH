@@ -109,6 +109,7 @@ import com.nextbench.data.model.Message
 import com.nextbench.data.model.MessageStatus
 import com.nextbench.data.model.MessageType
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.schoolOrNull
 import com.nextbench.data.firebase.ForwardTarget
 import com.nextbench.data.firebase.ForwardTargetType
 import com.nextbench.data.firebase.LinkPreview
@@ -545,7 +546,7 @@ internal fun chatPresenceLabel(
     isUserOnline(online, lastSeenMillis, nowMillis) -> "Online"
     lastSeenMillis != null -> lastSeenLabel(lastSeenMillis, nowMillis)
     else -> listOfNotNull(
-        school?.takeIf(String::isNotBlank),
+        school.schoolOrNull(),
         "Verified member".takeIf { verified },
     ).joinToString("  · ").ifBlank { "Campus conversation" }
 }

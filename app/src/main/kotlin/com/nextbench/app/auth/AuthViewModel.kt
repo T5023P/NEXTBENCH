@@ -122,6 +122,15 @@ internal fun deletionConfirmationAccepted(value: String): Boolean = value.trim()
 internal fun deletionRequestAllowed(isLoading: Boolean, confirmation: String): Boolean =
     !isLoading && deletionConfirmationAccepted(confirmation)
 
+internal fun canResumeDeletion(requestedUid: String?, signedInUid: String?): Boolean =
+    !requestedUid.isNullOrBlank() && requestedUid == signedInUid
+
+internal fun AuthUiState.googleSignupData(pendingDeletionUid: String?): StudentSignupData? = when {
+    pendingDeletionUid != null -> null
+    mode == OtpMode.Signup -> StudentSignupData(name, school, city, referralCode)
+    else -> StudentSignupData()
+}
+
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val repository: AuthRepository,
@@ -137,14 +146,14 @@ class AuthViewModel @Inject constructor(
     val deleteAccountState: StateFlow<DeleteAccountUiState> = _deleteAccountState.asStateFlow()
 
     /**
-     * True while a deletion the user started is waiting for a fresh sign-in.
+     * The original account awaiting fresh sign-in and a second explicit confirmation.
      *
      * Held in the (activity-scoped) view model deliberately: it has to survive the sign-out and
      * the sign-in screen, so the user is returned to their own deletion request rather than
      * having to remember to start again.
      */
-    private val _pendingDeletion = MutableStateFlow(false)
-    val pendingDeletion: StateFlow<Boolean> = _pendingDeletion.asStateFlow()
+    private val _pendingDeletionUid = MutableStateFlow<String?>(null)
+    val pendingDeletionUid: StateFlow<String?> = _pendingDeletionUid.asStateFlow()
 
     val session: StateFlow<SessionState> = repository.sessionState.stateIn(
         viewModelScope,
@@ -159,7 +168,6 @@ class AuthViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
-        loadSchools()
         viewModelScope.launch {
             session.collect { current ->
                 (current as? SessionState.SignedIn)?.firebaseUser?.uid?.let { uid ->
@@ -176,9 +184,9 @@ class AuthViewModel @Inject constructor(
         it.copy(email = value, error = null, accountNotFound = false, passwordReset = PasswordResetState.Idle)
     }
     fun setOtp(value: String) = _state.update { it.copy(otp = value.filter(Char::isDigit).take(6), error = null) }
-    fun setName(value: String) = _state.update { it.copy(name = value, error = null) }
-    fun setSchool(value: String) = _state.update { it.copy(school = value, error = null) }
-    fun setCity(value: String) = _state.update { it.copy(city = value, error = null) }
+    fun setName(value: String) = _state.update { it.copy(name = value.take(100), error = null) }
+    fun setSchool(value: String) = _state.update { it.copy(school = value.take(100), error = null) }
+    fun setCity(value: String) = _state.update { it.copy(city = value.take(100), error = null) }
     fun setReferralCode(value: String) = _state.update { it.copy(referralCode = value.uppercase(), error = null) }
     fun setTermsAccepted(value: Boolean) = _state.update { it.copy(termsAccepted = value, error = null) }
     fun backToEmail() = _state.update { if (it.busy) it else it.changeStep(AuthStep.Email) }
@@ -190,12 +198,6 @@ class AuthViewModel @Inject constructor(
 
     suspend fun setPresence(uid: String, online: Boolean) {
         repository.setPresence(uid, online)
-    }
-
-    fun validateSignupDetails(): Boolean {
-        val failure = signupFailure(state.value) ?: return true
-        _state.update { it.copy(error = failure) }
-        return false
     }
 
     fun sendOtp() {
@@ -230,7 +232,7 @@ class AuthViewModel @Inject constructor(
         if (snapshot.step != AuthStep.Otp || snapshot.otp.length != 6 || snapshot.busy) return
         _state.update { it.copy(isLoading = true, error = null, accountNotFound = false) }
         viewModelScope.launch {
-            val signup = if (snapshot.mode == OtpMode.Signup) {
+            val signup = if (snapshot.mode == OtpMode.Signup && _pendingDeletionUid.value == null) {
                 StudentSignupData(snapshot.name, snapshot.school, snapshot.city, snapshot.referralCode)
             } else null
             finishAuthentication(repository.verifyOtp(snapshot.email, snapshot.otp, signup))
@@ -262,7 +264,14 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    private fun finishAuthentication(result: AuthResult<AuthSession>) = _state.update {
+    private fun finishAuthentication(result: AuthResult<AuthSession>) {
+        if (result is AuthResult.Success && !canResumeDeletion(_pendingDeletionUid.value, result.data.firebaseUser.uid)) {
+            clearPendingDeletion()
+        }
+        updateAuthResult(result)
+    }
+
+    private fun updateAuthResult(result: AuthResult<AuthSession>) = _state.update {
         when (result) {
             is AuthResult.Success -> it.copy(isLoading = false, isGoogleLoading = false, completedSession = result.data)
             is AuthResult.Failure -> it.copy(
@@ -274,29 +283,14 @@ class AuthViewModel @Inject constructor(
         }
     }
 
-    fun completeGoogleLogin(idToken: String) {
-        if (state.value.busy) return
-        _state.update { it.copy(isGoogleLoading = true, error = null, accountNotFound = false) }
-        viewModelScope.launch {
-            finishAuthentication(repository.signInWithGoogleIdToken(idToken))
-        }
-    }
-
-    fun completeGoogleSignup(idToken: String) {
+    fun completeGoogleSignIn(idToken: String) {
         val snapshot = state.value
         if (snapshot.busy) return
-        val failure = signupFailure(snapshot)
-        if (failure != null) {
-            _state.update { it.copy(error = failure) }
-            return
-        }
-        _state.update { it.copy(isGoogleLoading = true, error = null) }
+        // Never apply a partly filled registration form to a different Google login.
+        val signup = snapshot.googleSignupData(_pendingDeletionUid.value)
+        _state.update { it.copy(isGoogleLoading = true, error = null, accountNotFound = false) }
         viewModelScope.launch {
-            val signup = StudentSignupData(snapshot.name, snapshot.school, snapshot.city, snapshot.referralCode)
-            when (val result = repository.signUpStudentWithGoogleIdToken(idToken, signup)) {
-                is AuthResult.Success -> _state.update { it.copy(isGoogleLoading = false, completedSession = result.data) }
-                is AuthResult.Failure -> _state.update { it.copy(isGoogleLoading = false, error = result.error) }
-            }
+            finishAuthentication(repository.signInWithGoogleIdToken(idToken, signup))
         }
     }
 
@@ -348,10 +342,11 @@ class AuthViewModel @Inject constructor(
      */
     fun deleteAccount(confirmation: String) {
         if (!deletionRequestAllowed(_deleteAccountState.value.isLoading, confirmation)) return
+        val uid = (session.value as? SessionState.SignedIn)?.firebaseUser?.uid ?: return
         _deleteAccountState.value = DeleteAccountUiState(isLoading = true)
         viewModelScope.launch {
-            val outcome = deleteAccountOutcome(repository.deleteAccount(confirmation))
-            _pendingDeletion.value = outcome.keepDeletionIntent
+            val outcome = deleteAccountOutcome(repository.deleteAccount(confirmation, uid))
+            _pendingDeletionUid.value = uid.takeIf { outcome.keepDeletionIntent }
             if (outcome.signOut) performSignOut()
             _deleteAccountState.value = outcome.state
         }
@@ -363,10 +358,12 @@ class AuthViewModel @Inject constructor(
 
     /** Called when the user abandons a resumed deletion, so it is not reopened later. */
     fun clearPendingDeletion() {
-        _pendingDeletion.value = false
+        _pendingDeletionUid.value = null
+        clearDeleteAccountError()
     }
 
-    private fun loadSchools() {
+    fun loadSchools() {
+        if (state.value.schools.isNotEmpty()) return
         viewModelScope.launch {
             when (val result = repository.schools()) {
                 is AuthResult.Success -> _state.update { it.copy(schools = result.data) }
@@ -381,13 +378,8 @@ class AuthViewModel @Inject constructor(
     }
 
     private fun signupFailure(snapshot: AuthUiState): AuthFailure? {
-        val usesKnownSchool = snapshot.schools.any {
-            it.name.equals(snapshot.school.trim(), ignoreCase = true)
-        }
         val message = when {
-            snapshot.name.trim().length < 2 -> "Enter your full name."
-            snapshot.school.isBlank() -> "Select your school."
-            !usesKnownSchool && snapshot.city.isBlank() -> "Enter the city for your institute."
+            snapshot.name.trim().length !in 2..100 -> "Enter a name between 2 and 100 characters."
             !snapshot.termsAccepted -> "Accept the Terms and Privacy Policy to continue."
             else -> return null
         }

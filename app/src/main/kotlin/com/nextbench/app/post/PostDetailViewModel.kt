@@ -23,7 +23,6 @@ import kotlinx.coroutines.launch
 @Immutable
 data class PostDetailViewer(
     val uid: String? = null,
-    val verified: Boolean = false,
 ) {
     val signedIn: Boolean get() = !uid.isNullOrBlank()
 }
@@ -95,7 +94,7 @@ class PostDetailViewModel @Inject constructor(
     }
 
     fun syncViewer(user: UserData?) {
-        val nextViewer = PostDetailViewer(user?.uid, user?.verified == true)
+        val nextViewer = PostDetailViewer(user?.uid)
         if (viewerSynced && viewer == nextViewer && viewerUser == user) return
         val identityChanged = !viewerSynced || viewer.uid != nextViewer.uid
         viewer = nextViewer
@@ -152,7 +151,7 @@ class PostDetailViewModel @Inject constructor(
         val snapshot = state.value
         val post = snapshot.post ?: return false
         val author = viewerUser ?: return false
-        if (!viewer.signedIn || !viewer.verified || snapshot.isSubmitting) return false
+        if (!viewer.signedIn || snapshot.isSubmitting) return false
         val content = snapshot.composerText.trim()
         if (content.isEmpty()) return false
         val parent = snapshot.replyTarget?.id?.let { targetId ->
@@ -197,7 +196,7 @@ class PostDetailViewModel @Inject constructor(
     fun toggleVote(requestedVote: PostVote): Boolean {
         val snapshot = state.value
         val post = snapshot.post ?: return false
-        if (!viewer.signedIn || !viewer.verified || !snapshot.interactionsReady || snapshot.interactionBusy) {
+        if (!viewer.signedIn || !snapshot.interactionsReady || snapshot.interactionBusy) {
             return false
         }
         val preview = previewVote(post, snapshot.upvoted, snapshot.downvoted, requestedVote)
@@ -464,8 +463,7 @@ internal fun Throwable.postDetailMessage(): String {
             raw.contains("no longer exists", ignoreCase = true) ||
             raw.contains("not publicly available", ignoreCase = true) ->
             "This post is no longer available."
-        raw.contains("up to", ignoreCase = true) || raw.contains("Write a reply", ignoreCase = true) ||
-            raw.contains("Verify", ignoreCase = true) -> raw
+        raw.contains("up to", ignoreCase = true) || raw.contains("Write a reply", ignoreCase = true) -> raw
         else -> "Something went wrong. Please try again."
     }
 }

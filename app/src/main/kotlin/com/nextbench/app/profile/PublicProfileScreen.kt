@@ -62,6 +62,8 @@ import com.nextbench.data.model.Post
 import com.nextbench.data.model.Product
 import com.nextbench.data.model.ReportContentType
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.cityOrNull
+import com.nextbench.data.model.schoolOrNull
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -310,7 +312,7 @@ private fun PublicIdentity(
             }
         }
         Column(modifier = Modifier.padding(horizontal = NbDimens.space20), verticalArrangement = Arrangement.spacedBy(NbDimens.space8)) {
-            val location = listOfNotNull(user.school.takeIf(String::isNotBlank), user.city.takeIf(String::isNotBlank)).joinToString("  ·  ")
+            val location = listOfNotNull(user.school.schoolOrNull(), user.city.cityOrNull()).joinToString("  ·  ")
             if (location.isNotBlank()) Text(location, style = MaterialTheme.typography.bodySmall, color = NbTheme.colors.inkMuted)
             user.about?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = NbTheme.colors.ink) }
             Row(horizontalArrangement = Arrangement.spacedBy(NbDimens.space8)) {

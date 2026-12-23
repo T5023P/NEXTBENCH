@@ -2,6 +2,7 @@ package com.nextbench.data.firebase
 
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
+import com.nextbench.data.model.UNSPECIFIED_SCHOOL
 import com.nextbench.data.model.UserData
 import java.io.File
 import javax.inject.Inject
@@ -101,22 +102,6 @@ class PostComposerRepository @Inject constructor(
         published
     }
 
-    private fun validateDraft(user: UserData, draft: NewPostDraft) {
-        require(user.verified) { "Your account must be verified before posting." }
-        require(draft.type in PostType.entries.map(PostType::raw)) { "Choose a valid post type." }
-        require(draft.privacy in PostPrivacy.entries.map(PostPrivacy::raw)) { "Choose a valid privacy setting." }
-        require(draft.title.trim().length <= MaxTitleLength) { "Titles can be up to $MaxTitleLength characters." }
-        require(draft.content.trim().length <= MaxContentLength) { "Posts can be up to $MaxContentLength characters." }
-        require(draft.title.isNotBlank() || draft.content.isNotBlank() || draft.images.isNotEmpty()) {
-            "Add a title, message, or image before publishing."
-        }
-        require(draft.images.size <= MaxImages) { "You can attach up to $MaxImages images." }
-        if (draft.type == PostType.Confession.raw && draft.anonymous) {
-            require(!user.anonymousPersonaName.isNullOrBlank()) { "Set an anonymous persona before posting anonymously." }
-        }
-        require(draft.images.all { it.isFile && it.length() > 0L }) { "One of the selected images is unavailable." }
-    }
-
     private fun requireAuthenticated(uid: String) {
         require(uid.isNotBlank() && auth.currentUser?.uid == uid) {
             "Your session expired. Sign in and try again."
@@ -131,6 +116,21 @@ class PostComposerRepository @Inject constructor(
         const val MaxImages = 4
         const val MaxTitleLength = 200
         const val MaxContentLength = 5_000
+
+        internal fun validateDraft(user: UserData, draft: NewPostDraft) {
+            require(draft.type in PostType.entries.map(PostType::raw)) { "Choose a valid post type." }
+            require(draft.privacy in PostPrivacy.entries.map(PostPrivacy::raw)) { "Choose a valid privacy setting." }
+            require(draft.title.trim().length <= MaxTitleLength) { "Titles can be up to $MaxTitleLength characters." }
+            require(draft.content.trim().length <= MaxContentLength) { "Posts can be up to $MaxContentLength characters." }
+            require(draft.title.isNotBlank() || draft.content.isNotBlank() || draft.images.isNotEmpty()) {
+                "Add a title, message, or image before publishing."
+            }
+            require(draft.images.size <= MaxImages) { "You can attach up to $MaxImages images." }
+            if (draft.type == PostType.Confession.raw && draft.anonymous) {
+                require(!user.anonymousPersonaName.isNullOrBlank()) { "Set an anonymous persona before posting anonymously." }
+            }
+            require(draft.images.all { it.isFile && it.length() > 0L }) { "One of the selected images is unavailable." }
+        }
     }
 }
 
@@ -198,7 +198,7 @@ internal fun newPostPayload(
         put("personaName", if (anonymous) user.anonymousPersonaName?.takeIf(String::isNotBlank) else null)
         put("reactionsCount", if (draft.type == PostType.Confession.raw) emptyMap<String, Int>() else null)
         put("city", user.city.ifBlank { null })
-        put("school", user.school.trim())
+        put("school", user.school.trim().ifBlank { UNSPECIFIED_SCHOOL })
         put("authorId", user.uid)
         put("authorName", if (anonymous) user.anonymousPersonaName?.takeIf(String::isNotBlank) ?: "Anonymous" else user.name.ifBlank { "Student" })
         put("authorProfilePicture", if (anonymous) null else user.profilePicture)

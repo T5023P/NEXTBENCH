@@ -6,14 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import java.net.URI
 
-/**
- * Public NextBench web destinations used by external links.
- *
- * These are the website's own routes (see `src/App.tsx` in the website repository): `/terms`,
- * `/privacy`, `/transparency` and the admin panel at `/admin`. The Data Storage Policy is the
- * website's Transparency page, which documents data handling, ranking and storage; there is no
- * separate `/data-storage` route to link to, and inventing one would produce a dead link.
- */
+/** The admin portal is on the website. Android policies are displayed in the app. */
 internal const val NextBenchOrigin = "https://nextbench.in"
 
 internal val NextBenchHosts = setOf("nextbench.in", "www.nextbench.in")
@@ -21,13 +14,11 @@ internal val NextBenchHosts = setOf("nextbench.in", "www.nextbench.in")
 internal const val AdminPortalPath = "/admin"
 
 /** Policy documents that must be reachable from settings. */
-enum class PolicyDocument(val label: String, val path: String) {
-    Terms("Terms and Conditions", "/terms"),
-    Privacy("Privacy Policy", "/privacy"),
-    DataStorage("Data Storage Policy", "/transparency"),
+enum class PolicyDocument(val label: String) {
+    Terms("Terms and Conditions"),
+    Privacy("Privacy Policy"),
+    DataStorage("Data Storage Policy"),
 }
-
-fun PolicyDocument.url(): String = nextBenchUrl(path)
 
 internal fun nextBenchUrl(path: String): String = NextBenchOrigin + path
 
@@ -73,7 +64,3 @@ fun openTrustedNextBenchUrl(context: Context, url: String): Boolean {
         false
     }
 }
-
-/** User-facing copy for a link that could not be opened. */
-internal const val PolicyLinkUnavailableMessage =
-    "This page can't be opened on this device. Open nextbench.in in your browser instead."

@@ -14,7 +14,11 @@ import com.google.firebase.functions.FirebaseFunctionsException
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
 import com.nextbench.data.model.School
+import com.nextbench.data.model.UNSPECIFIED_CITY
+import com.nextbench.data.model.UNSPECIFIED_SCHOOL
 import com.nextbench.data.model.UserData
+import com.nextbench.data.model.cityOrNull
+import com.nextbench.data.model.schoolOrNull
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -29,11 +33,18 @@ import javax.inject.Provider
 import javax.inject.Singleton
 
 data class StudentSignupData(
-    val name: String,
-    val school: String,
-    val city: String,
+    val name: String = "",
+    val school: String = "",
+    val city: String = "",
     val referralCode: String = "",
-)
+) {
+    // The OTP function defaults an empty city to Lucknow, even when no location was supplied.
+    internal val profileCity: String get() = city.cityOrNull() ?: UNSPECIFIED_CITY
+    internal val profileSchool: String get() = school.schoolOrNull() ?: UNSPECIFIED_SCHOOL
+
+    internal fun profileName(googleName: String?): String =
+        name.trim().ifEmpty { googleName.orEmpty().trim() }.ifEmpty { "Student" }.take(100)
+}
 
 data class OrganizationSignupData(
     val name: String,
@@ -188,7 +199,7 @@ class AuthRepository @Inject constructor(
             otpVerificationPayload(email, otp, signupData),
         )
         val session = signInFromResponse(response)
-        if (signupData == null) requireExistingProfile(session.firebaseUser)
+        finishStudentSignIn(session.firebaseUser, signupData)
         session
     }
 
@@ -199,7 +210,7 @@ class AuthRepository @Inject constructor(
             require(password.isNotEmpty()) { "Enter your password." }
             val result = auth.signInWithEmailAndPassword(address, password).await()
             val user = checkNotNull(result.user)
-            requireExistingProfile(user)
+            finishStudentSignIn(user, null)
             AuthSession(user, isNewUser = false)
         }
 
@@ -213,35 +224,29 @@ class AuthRepository @Inject constructor(
         Unit
     }
 
-    suspend fun signInWithGoogleIdToken(idToken: String): AuthResult<AuthSession> = authResult {
+    suspend fun signInWithGoogleIdToken(
+        idToken: String,
+        signupData: StudentSignupData?,
+    ): AuthResult<AuthSession> = authResult {
         ensureConfigured()
         val result = googleAuth(idToken)
-        val firebaseUser = requireNotNull(result.user) { "Google sign-in did not return a user." }
-        requireExistingProfile(firebaseUser)
-        AuthSession(firebaseUser, result.additionalUserInfo?.isNewUser == true)
+        val user = requireNotNull(result.user) { "Google sign-in did not return a user." }
+        finishStudentSignIn(user, signupData)
+        AuthSession(user, result.additionalUserInfo?.isNewUser == true)
     }
 
-    private suspend fun requireExistingProfile(user: FirebaseUser) {
+    /** Existing profiles, including organizations, must never be overwritten on sign-in. */
+    private suspend fun finishStudentSignIn(user: FirebaseUser, signup: StudentSignupData?) {
         try {
-            if (!refs.user(user.uid).get().await().exists()) throw NoProfileException()
+            if (refs.user(user.uid).get().await().exists()) return
+            // An OTP signup can also return an existing Firebase account without a profile.
+            if (signup == null) throw NoProfileException()
+            createStudentProfile(user, signup)
         } catch (error: Exception) {
-            // Firebase has already persisted the login. Don't leave a failed login signed in.
+            // Firebase persists authentication before Firestore confirms the profile.
             if (auth.currentUser?.uid == user.uid) auth.signOut()
             throw error
         }
-    }
-
-    suspend fun signUpStudentWithGoogleIdToken(
-        idToken: String,
-        signupData: StudentSignupData,
-    ): AuthResult<AuthSession> = authResult {
-        ensureConfigured()
-        require(signupData.name.trim().length >= 2) { "Enter your full name." }
-        require(signupData.school.isNotBlank()) { "Select your school." }
-        val result = googleAuth(idToken)
-        val firebaseUser = requireNotNull(result.user) { "Google sign-in did not return a user." }
-        ensureStudentProfile(firebaseUser, signupData)
-        AuthSession(firebaseUser, result.additionalUserInfo?.isNewUser == true)
     }
 
     /**
@@ -319,8 +324,11 @@ class AuthRepository @Inject constructor(
      * the two ever disagree. The session is deliberately left intact here — the caller decides
      * whether to sign out, because a failed sign-out must not look like a completed deletion.
      */
-    suspend fun deleteAccount(confirmation: String): AuthResult<Unit> = authResult {
+    suspend fun deleteAccount(confirmation: String, uid: String): AuthResult<Unit> = authResult {
         ensureConfigured()
+        require(uid.isNotBlank() && auth.currentUser?.uid == uid) {
+            "Your account changed. Open Settings and try again."
+        }
         require(confirmation.trim().isNotBlank()) { "Type DELETE to confirm account deletion." }
         if (deletionSessionIsStale(auth.currentUser?.metadata?.lastSignInTimestamp, System.currentTimeMillis())) {
             throw RecentAuthRequiredException()
@@ -365,27 +373,6 @@ class AuthRepository @Inject constructor(
         ).await()
     }
 
-    /**
-     * Records which private Storage objects hold this user's identity evidence.
-     *
-     * Written to `users/{uid}/private/verification` (owner-only) instead of the public
-     * profile document, because that document is readable by every signed-in user and an
-     * identity document must never be reachable from it.
-     */
-    suspend fun saveVerificationPointer(
-        uid: String,
-        idCardPath: String,
-        selfiePath: String,
-        submissionId: String,
-    ): AuthResult<Unit> = authResult {
-        ensureConfigured()
-        require(idCardPath.isNotBlank() && selfiePath.isNotBlank()) { "Verification photos are required." }
-        refs.verificationPointer(uid)
-            .set(verificationPointerPayload(idCardPath, selfiePath, submissionId))
-            .await()
-        Unit
-    }
-
     private suspend fun googleAuth(idToken: String) =
         auth.signInWithCredential(
             GoogleAuthProvider.getCredential(
@@ -395,31 +382,15 @@ class AuthRepository @Inject constructor(
             ),
         ).await()
 
-    private suspend fun ensureStudentProfile(user: FirebaseUser, data: StudentSignupData) {
+    private suspend fun createStudentProfile(user: FirebaseUser, data: StudentSignupData) {
         val userRef = refs.user(user.uid)
-        if (userRef.get().await().exists()) return
-
         val referrerId = data.referralCode.trim()
             .takeIf(String::isNotBlank)
             ?.let { functions.lookupReferralCode(it.uppercase()) }
         val batch = userRef.firestore.batch()
-        val userData = mutableMapOf<String, Any?>(
-            "name" to data.name.trim(),
-            "email" to user.email.orEmpty(),
-            "school" to data.school.trim(),
-            "city" to data.city.trim().ifBlank { "Lucknow" },
-            "verified" to false,
-            "verificationStatus" to "pending",
-            "reputation" to 5.0,
-            "isAdmin" to false,
-            "profilePicture" to user.photoUrl?.toString(),
-            // Identity evidence is deliberately absent: it lives at identity/{uid}/** in
-            // private Storage with an owner-only pointer, never on this public document.
-            "about" to null,
-            "accountType" to "student",
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp(),
-        )
+        val userData = studentProfilePayload(
+            data, user.displayName, user.email.orEmpty(), user.photoUrl?.toString(),
+        ).toMutableMap()
         if (referrerId != null) {
             userData["referredBy"] = referrerId
             batch.set(
@@ -449,7 +420,7 @@ class AuthRepository @Inject constructor(
             "reputation" to 5.0,
             "isAdmin" to false,
             "profilePicture" to user.photoUrl?.toString(),
-            // Identity evidence is deliberately absent (see ensureStudentProfile).
+            // Registration documents stay in private storage.
             "about" to data.description.trim().ifBlank { null },
             "accountType" to "organization",
             "orgName" to data.name.trim(),
@@ -495,24 +466,25 @@ class AuthRepository @Inject constructor(
     }
 }
 
-/**
- * Fields the client may persist for a verification submission.
- *
- * Stores object *paths* for the private Storage evidence, never a public URL: identity
- * documents must not have a durable public link. `verificationStatus`, `verified`, and
- * `verificationRejectionReason` are owned by the website's `/api/verify` endpoint, and
- * `firestore.rules` only permits a client-side status transition of
- * rejected/flagged_manual -> pending. Writing a status here would therefore either
- * clobber a server verdict or be rejected with PERMISSION_DENIED.
- */
-internal fun verificationPointerPayload(
-    idCardPath: String,
-    selfiePath: String,
-    submissionId: String,
+/** A new student profile has no special privileges. Only the server can grant a badge. */
+internal fun studentProfilePayload(
+    signup: StudentSignupData,
+    displayName: String?,
+    email: String,
+    photoUrl: String?,
 ): Map<String, Any?> = mapOf(
-    "idCardPath" to idCardPath,
-    "selfiePath" to selfiePath,
-    "submissionId" to submissionId,
+    "name" to signup.profileName(displayName),
+    "email" to email,
+    "school" to signup.profileSchool,
+    "city" to signup.profileCity,
+    "verified" to false,
+    "verificationStatus" to "pending",
+    "reputation" to 5.0,
+    "isAdmin" to false,
+    "profilePicture" to photoUrl,
+    "about" to null,
+    "accountType" to "student",
+    "createdAt" to FieldValue.serverTimestamp(),
     "updatedAt" to FieldValue.serverTimestamp(),
 )
 
@@ -529,14 +501,13 @@ internal fun otpVerificationPayload(
         put("otp", digits)
         if (signupData != null) {
             require(signupData.name.trim().length >= 2) { "Enter your full name." }
-            require(signupData.school.isNotBlank()) { "Select your school." }
             put("isSignup", true)
             put(
                 "signupData",
                 mapOf(
                     "name" to signupData.name.trim(),
-                    "school" to signupData.school.trim(),
-                    "city" to signupData.city.trim().ifBlank { "Lucknow" },
+                    "school" to signupData.profileSchool,
+                    "city" to signupData.profileCity,
                     "referralCode" to signupData.referralCode.trim(),
                 ),
             )
