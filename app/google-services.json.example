@@ -9,7 +9,7 @@
       "client_info": {
         "mobilesdk_app_id": "YOUR_ANDROID_APP_ID",
         "android_client_info": {
-          "package_name": "com.nextbench.app"
+          "package_name": "com.nextbench.nb"
         }
       },
       "api_key": [

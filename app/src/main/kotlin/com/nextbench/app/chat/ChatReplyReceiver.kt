@@ -65,7 +65,7 @@ class ChatReplyReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_REPLY = "com.nextbench.app.ACTION_CHAT_REPLY"
+        const val ACTION_REPLY = com.nextbench.app.BuildConfig.APPLICATION_ID + ".ACTION_CHAT_REPLY"
         const val EXTRA_ROOM_ID = "extra_room_id"
         const val EXTRA_NOTIF_ID = "extra_notif_id"
         const val KEY_TEXT_REPLY = "key_text_reply"

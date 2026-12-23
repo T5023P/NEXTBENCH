@@ -8,7 +8,7 @@
         android:shortcutLongLabel="@string/shortcut_messages_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.nextbench.app"
+            android:targetPackage="com.nextbench.nb"
             android:targetClass="com.nextbench.app.MainActivity"
             android:data="nextbench://messages" />
     </shortcut>
@@ -21,7 +21,7 @@
         android:shortcutLongLabel="@string/shortcut_search_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.nextbench.app"
+            android:targetPackage="com.nextbench.nb"
             android:targetClass="com.nextbench.app.MainActivity"
             android:data="nextbench://search" />
     </shortcut>
@@ -34,7 +34,7 @@
         android:shortcutLongLabel="@string/shortcut_create_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.nextbench.app"
+            android:targetPackage="com.nextbench.nb"
             android:targetClass="com.nextbench.app.MainActivity"
             android:data="nextbench://create" />
     </shortcut>

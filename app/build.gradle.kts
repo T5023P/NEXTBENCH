@@ -37,6 +37,7 @@ val releaseSigningConfigured = releaseStoreFile.isNotBlank() &&
     releaseKeyAlias.isNotBlank() &&
     releaseKeyPassword.isNotBlank()
 
+val nextBenchApplicationId = "com.nextbench.nb"
 val googleServicesFile = file("google-services.json")
 fun googleWebClientId(): String {
     localProp("GOOGLE_WEB_CLIENT_ID").takeIf(String::isNotBlank)?.let { return it }
@@ -49,7 +50,7 @@ fun googleWebClientId(): String {
         .filter { client ->
             val info = client["client_info"] as? Map<*, *>
             val androidInfo = info?.get("android_client_info") as? Map<*, *>
-            androidInfo?.get("package_name") == "com.nextbench.app"
+            androidInfo?.get("package_name") == nextBenchApplicationId
         }
         .flatMap { client -> (client["oauth_client"] as? List<*>).orEmpty().asSequence() }
         .mapNotNull { it as? Map<*, *> }
@@ -76,6 +77,9 @@ if (releasePackagingRequested) {
     check(googleServicesFile.exists()) {
         "app/google-services.json is required for release builds. See docs/SETUP.md."
     }
+    check(googleWebClientId().isNotBlank()) {
+        "Google sign-in needs a Web OAuth client for $nextBenchApplicationId. See docs/SETUP.md."
+    }
     check(localProp("CLOUDINARY_CLOUD_NAME").isNotBlank()) {
         "CLOUDINARY_CLOUD_NAME is required for release builds."
     }
@@ -95,10 +99,10 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.nextbench.app"
+        applicationId = nextBenchApplicationId
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
+        versionCode = 3
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

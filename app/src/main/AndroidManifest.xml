@@ -85,7 +85,7 @@
             android:name=".chat.ChatReplyReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.nextbench.app.ACTION_CHAT_REPLY" />
+                <action android:name="${applicationId}.ACTION_CHAT_REPLY" />
             </intent-filter>
         </receiver>
 
