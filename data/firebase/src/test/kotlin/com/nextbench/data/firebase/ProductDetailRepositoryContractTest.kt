@@ -33,6 +33,7 @@ class ProductDetailRepositoryContractTest {
         assertEquals("buyer-1", payload["requestedBy"])
         assertEquals("Interested", payload["lastMessage"])
         assertEquals(listOf("seller-1"), payload["unreadBy"])
+        assertTrue(payload.containsKey("createdAt"))
     }
 
     @Test

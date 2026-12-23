@@ -3,8 +3,10 @@ package com.nextbench.data.firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.nextbench.data.model.Product
 import com.nextbench.data.model.ProductStatus
 import com.nextbench.data.model.Review
@@ -109,7 +111,7 @@ class ProductDetailRepository @Inject constructor(
                     "userId" to updated.sellerId,
                     "type" to "item_reserved",
                     "title" to "Item reserved",
-                    "message" to "A verified student reserved \"${updated.title}\"",
+                    "message" to "Someone reserved \"${updated.title}\"",
                     "link" to "/product/${updated.id}",
                 ),
             )
@@ -191,8 +193,15 @@ class ProductDetailRepository @Inject constructor(
         val pending = followersOnly && !isFollowing(buyerId, product.sellerId)
         val roomId = productRoomId(product.id, buyerId, product.sellerId)
         val roomRef = refs.chatRoom(roomId)
-        val roomSnapshot = roomRef.get().await()
-        if (roomSnapshot.exists()) return@runCatching roomId
+        // A direct get of a missing room is denied: there is no participant list yet.
+        // Bound the buyer's allowed rooms to this one ID, using the server for first contact.
+        val rooms = refs.chatRooms.whereArrayContains("participants", buyerId)
+            .orderBy(FieldPath.documentId())
+            .startAt(roomId)
+            .endAt(roomId)
+            .limit(1)
+            .get(Source.SERVER).await()
+        if (!rooms.isEmpty) return@runCatching roomId
 
         val interestMessage = "Hey! I'm interested in your listing: \"${product.title}\" (₹${product.price})"
         val messageRef = refs.messages(roomId).document()
@@ -329,6 +338,8 @@ internal fun productRoomPayload(
     "status" to if (pending) "pending" else "active",
     "requestedBy" to buyerId.takeIf { pending },
     "unreadBy" to listOf(sellerId),
+    // The rules forbid changing createdAt, so competing first writes cannot reset a room.
+    "createdAt" to FieldValue.serverTimestamp(),
     "updatedAt" to FieldValue.serverTimestamp(),
 )
 
