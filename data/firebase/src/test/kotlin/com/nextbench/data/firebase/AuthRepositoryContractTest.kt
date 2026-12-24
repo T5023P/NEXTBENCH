@@ -1,11 +1,27 @@
 package com.nextbench.data.firebase
 
+import com.nextbench.data.model.UserData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AuthRepositoryContractTest {
+
+    @Test
+    fun unreadableProfileDoesNotCrashTheFirstSignInOrReplaceTheLastReadableProfile() {
+        val existing = UserData(uid = "member")
+        fun malformed(): UserData = throw RuntimeException("No properties to serialize")
+        assertEquals(null, readSessionProfile(null, ::malformed))
+        assertEquals(existing, readSessionProfile(existing, ::malformed))
+        assertEquals(existing, readSessionProfile(null) { existing })
+        assertEquals(null, readSessionProfile(existing) { null })
+    }
+
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun sessionProfileDoesNotSwallowCancellation() {
+        readSessionProfile(null) { throw kotlinx.coroutines.CancellationException() }
+    }
 
     @Test
     fun passwordSignInAndResetUseTheSameAddressAsOtp() {

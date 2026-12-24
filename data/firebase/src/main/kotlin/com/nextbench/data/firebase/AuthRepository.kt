@@ -136,7 +136,9 @@ class AuthRepository @Inject constructor(
                             trySend(SessionState.SignedIn(firebaseUser = user, userData = lastUserData))
                             return@addSnapshotListener
                         }
-                        lastUserData = snapshot?.takeIf { it.exists() }?.toObject(UserData::class.java)
+                        lastUserData = readSessionProfile(lastUserData) {
+                            snapshot?.takeIf { it.exists() }?.toObject(UserData::class.java)
+                        }
                         trySend(
                             SessionState.SignedIn(
                                 firebaseUser = user,
@@ -465,6 +467,16 @@ class AuthRepository @Inject constructor(
         }
     }
 }
+
+// Firestore invokes this listener on the main thread. A malformed document must not
+// crash every launch. A missing document, unlike a decode failure, clears the profile.
+internal inline fun readSessionProfile(previous: UserData?, decode: () -> UserData?): UserData? =
+    try {
+        decode()
+    } catch (error: RuntimeException) {
+        if (error is kotlinx.coroutines.CancellationException) throw error
+        previous
+    }
 
 /** A new student profile has no special privileges. Only the server can grant a badge. */
 internal fun studentProfilePayload(

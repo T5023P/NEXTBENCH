@@ -3,15 +3,24 @@
 Focused, ~30-minute smoke test of the 20 highest-risk flows on a physical phone — not a QA audit.
 Goal: confirm the release candidate does not crash, and capture decisive evidence if it does.
 
-**APK** `app/build/outputs/apk/debug/app-debug.apk` · package **`com.nextbench.nb`** ·
-versionName `1.0.0` (versionCode 3)
+**Play update** · package **`com.nextbench.nb`** · versionName `1.0.1` (versionCode 4)
+
+### Release sign-in regression
+
+Use the minified release on a Play test track. The debug build cannot reproduce the
+version 3 crash. On a phone with a signed-in version 3 session, install the update
+through Play without clearing data. Open NextBench, check the profile and chat
+privacy settings, then close and reopen it. Sign out, use Google to sign back in
+and check that the profile still loads after a cold start. Also check the school
+list when signing up. Firestore must be able to discover the Kotlin getters on
+`UserData`, `ChatPrivacy` and `School` after R8 runs.
 
 ## Setup
 
 Use a phone with Google Play services and a test Google account. Check the
 [Firebase fingerprints](SETUP.md#google-sign-in) for the build being installed.
-Repeat the sign-in checks with an install from a Play test track. Use a separate
-device or Android profile if the installed debug build has a different signature.
+Use a separate test device for the debug APK when Play signing differs. Keep the
+original Play installation and its session intact for the update test.
 
 ```bash
 adb devices                       # confirm the phone is attached and authorized
@@ -100,7 +109,7 @@ No guessing at root cause. The procedure:
 ```
 Device:
 Android version:
-APK version:            1.0.0 (1) debug
+APK version:            1.0.1 (4) release
 Install result:         PASS / FAIL
 Launch result:          PASS / FAIL
 Login result:           PASS / FAIL

@@ -1,6 +1,6 @@
 # Play release readiness — policy URLs, reviewer access, deployment handoff
 
-**NextBench · Android 1.0.0 · version code 3 · `com.nextbench.nb`**
+**NextBench · Android 1.0.1 · version code 4 · `com.nextbench.nb`**
 
 Check the package on the Play listing before uploading. Google Play treats
 [a changed application ID as a separate app](https://developer.android.com/build/configure-app-module#set-application-id).

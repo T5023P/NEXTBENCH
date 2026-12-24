@@ -2,6 +2,7 @@ package com.nextbench.data.model
 
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.PropertyName
 
 /**
  * `users/{uid}` — a NextBench member (student or organization). Field names mirror the web
@@ -17,7 +18,7 @@ data class UserData(
     val verificationStatus: String = VerificationStatus.Pending.raw,
     val verificationRejectionReason: String? = null,
     val reputation: Double = 0.0,
-    val isAdmin: Boolean = false,
+    @get:PropertyName("isAdmin") val isAdmin: Boolean = false,
     val role: String? = null,
     val profilePicture: String? = null,
     val coverPhoto: String? = null,

@@ -1,6 +1,6 @@
 # NextBench Android — Engineering Handoff
 
-**Android release candidate · 1.0.0 · version code 3 · `com.nextbench.nb`**
+**Android release candidate · 1.0.1 · version code 4 · `com.nextbench.nb`**
 
 Use `com.nextbench.nb` for Play, Firebase and device commands. The former
 application ID, `com.nextbench.app`, remains the Kotlin namespace. See
@@ -124,7 +124,7 @@ Key architecture decisions a maintainer must not undo casually:
 
 ## F. Testing status
 
-Earlier test results are recorded below. Re-run these checks for version code 3.
+Earlier test results are recorded below. Re-run these checks for version code 4.
 
 | Suite | Command | Result |
 | --- | --- | --- |

@@ -23,7 +23,7 @@ Only client-safe identifiers belong in this file. Never place Cloudinary API sec
 ## 2. Firebase Android app
 
 In Firebase project `nextbench-a11ed`, select the Android app with package name
-**`com.nextbench.nb`** (version code 3). The previous application ID,
+**`com.nextbench.nb`** (version code 4). The previous application ID,
 `com.nextbench.app`, remains the Kotlin namespace. Android and
 [Google Play treat the new ID as a separate app](https://developer.android.com/build/configure-app-module#set-application-id).
 Use a separate listing if the old package has already been registered in Play.
