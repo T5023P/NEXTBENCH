@@ -107,10 +107,11 @@ class PostModerationAuthorityTest {
 
     @Test
     fun `unavailable callable is the only failure that switches to a direct write`() {
-        assertTrue(isMissingFunctionFailure(IllegalStateException("NOT_FOUND")))
-        assertTrue(isMissingFunctionFailure(IllegalStateException("Function submitPost not deployed")))
-        assertFalse(isMissingFunctionFailure(IllegalStateException("PERMISSION_DENIED")))
-        assertFalse(isMissingFunctionFailure(IllegalStateException("UNAUTHENTICATED")))
-        assertFalse(isMissingFunctionFailure(IllegalStateException("UNAVAILABLE: network error")))
+        assertTrue(isPostCallableMissing("NOT_FOUND"))
+        assertTrue(isPostCallableMissing("UNIMPLEMENTED"))
+        assertFalse(isPostCallableMissing("PERMISSION_DENIED"))
+        assertFalse(isPostCallableMissing("UNAUTHENTICATED"))
+        assertFalse(isPostCallableMissing("UNAVAILABLE"))
+        assertFalse(isPostCallableMissing("INTERNAL"))
     }
 }

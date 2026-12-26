@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.nextbench.data.firebase.NewPostDraft
 import com.nextbench.data.firebase.PostComposerRepository
 import com.nextbench.data.firebase.PostPrivacy
+import com.nextbench.data.firebase.PostServiceUnavailableException
 import com.nextbench.data.firebase.PostType
 import com.nextbench.data.firebase.PostUploadProgress
 import com.nextbench.data.model.UserData
@@ -181,6 +182,7 @@ class CreateViewModel @Inject constructor(
 internal fun Throwable.createMessage(): String {
     val raw = message.orEmpty()
     return when {
+        this is PostServiceUnavailableException -> "Posting is temporarily unavailable. Your draft is still here. Try again later."
         raw.contains("Cloudinary", ignoreCase = true) -> "Image uploads are not configured for this build."
         raw.contains("not configured", ignoreCase = true) -> "Firebase is not configured for this build. Add google-services.json to publish."
         raw.contains("network", ignoreCase = true) || raw.contains("UNAVAILABLE", ignoreCase = true) -> "No internet connection. Check your network and try again."

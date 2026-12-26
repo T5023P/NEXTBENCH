@@ -1,13 +1,16 @@
 package com.nextbench.data.firebase
 
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.functions.FirebaseFunctionsException
 import com.nextbench.data.model.UNSPECIFIED_SCHOOL
 import com.nextbench.data.model.UserData
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -79,11 +82,25 @@ class PostComposerRepository @Inject constructor(
             anonymous = anonymous,
         )
 
-        // The status is the backend's decision. Falling back to a direct write is safe because a
-        // client may only create a `pending` post (Firestore rules), and the `moderatePost` trigger
-        // promotes clean text posts — the app can never publish unmoderated content on its own.
-        val published = runCatching { functions.submitPost(submission) }.getOrElse { error ->
-            if (!isMissingFunctionFailure(error)) throw error
+        // The server decides moderation. A missing callable can only queue a pending post.
+        val published = try {
+            submitWithPostSession(
+                checkSession = { requireAuthenticated(user.uid) },
+                refresh = {
+                    val current = auth.currentUser?.takeIf { it.uid == user.uid }
+                        ?: error(PostSessionExpired)
+                    try {
+                        check(!current.getIdToken(true).await().token.isNullOrBlank()) { PostSessionExpired }
+                    } catch (invalid: FirebaseAuthInvalidUserException) {
+                        throw IllegalStateException(PostSessionExpired, invalid)
+                    }
+                },
+                submit = { functions.submitPost(submission) },
+            )
+        } catch (error: FirebaseFunctionsException) {
+            // An ambiguous server error could follow a successful write. Never create a second post.
+            if (!isPostCallableMissing(error.code.name)) throw error
+            requireAuthenticated(user.uid)
             val postRef = refs.posts.document()
             postRef.set(
                 newPostPayload(
@@ -103,9 +120,7 @@ class PostComposerRepository @Inject constructor(
     }
 
     private fun requireAuthenticated(uid: String) {
-        require(uid.isNotBlank() && auth.currentUser?.uid == uid) {
-            "Your session expired. Sign in and try again."
-        }
+        require(uid.isNotBlank() && auth.currentUser?.uid == uid) { PostSessionExpired }
     }
 
     private fun ensureConfigured() {
@@ -133,6 +148,38 @@ class PostComposerRepository @Inject constructor(
         }
     }
 }
+
+private const val PostSessionExpired = "Your session expired. Sign in and try again."
+
+internal fun isPostCallableMissing(code: String): Boolean = code == "NOT_FOUND" || code == "UNIMPLEMENTED"
+
+/** Retry only an explicit authentication rejection, retaining the already uploaded media. */
+internal suspend fun submitWithPostSession(
+    checkSession: () -> Unit,
+    refresh: suspend () -> Unit,
+    submit: suspend () -> PublishedPost,
+): PublishedPost {
+    var refreshed = false
+    while (true) {
+        // The account may have changed during a slow upload or token refresh.
+        checkSession()
+        try {
+            return submit()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val code = (error as? FirebaseFunctionsException)?.code?.name ?: error.message
+            if (code != "UNAUTHENTICATED") throw error
+            checkSession()
+            if (refreshed) throw PostServiceUnavailableException(error)
+            refresh()
+            refreshed = true
+        }
+    }
+}
+
+class PostServiceUnavailableException internal constructor(cause: Throwable) :
+    IllegalStateException("The posting service rejected a refreshed session.", cause)
 
 enum class PostType(val raw: String, val label: String, val description: String) {
     Info("info", "School info", "Useful updates for your campus"),
