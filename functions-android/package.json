@@ -18,7 +18,7 @@
     "typescript": "^5.9.3"
   },
   "overrides": {
-    "gaxios": "^7.3.0",
+    "gaxios@^7": "^7.3.0",
     "retry-request": "^9.0.0",
     "teeny-request": "^11.0.0",
     "uuid": "^14.0.1"

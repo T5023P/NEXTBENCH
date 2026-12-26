@@ -5,6 +5,7 @@ import { initializeApp } from "firebase-admin/app";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { isMessageNotificationId, notificationPushPayload } from "./push";
+import { readFollowSummary } from "./profileStats";
 import {
   blockDocIds,
   blockedRecipientIds,
@@ -98,14 +99,14 @@ export const getAndroidPublicProfileStats = onCall(async (request) => {
   if (!targetId) throw new HttpsError("invalid-argument", "Missing userId.");
   if (viewerId !== targetId && await hasBlockRelationship(viewerId, targetId)) return emptyProfileStats();
 
-  const [followersSnap, followingSnap, viewerFollowingSnap, viewerFollowersSnap] = await Promise.all([
-    db.collection("follows").where("followingId", "==", targetId).limit(100).get(),
-    db.collection("follows").where("followerId", "==", targetId).limit(100).get(),
+  const [followers, following, viewerFollowingSnap, viewerFollowersSnap] = await Promise.all([
+    readFollowSummary(db.collection("follows").where("followingId", "==", targetId), "followerId", viewerId),
+    readFollowSummary(db.collection("follows").where("followerId", "==", targetId), "followingId", viewerId),
     db.collection("follows").where("followerId", "==", viewerId).limit(100).get(),
     db.collection("follows").where("followingId", "==", viewerId).limit(100).get(),
   ]);
-  const followerIds = uniqueIds(followersSnap.docs.map((doc) => stringValue(doc.get("followerId"))));
-  const followingIds = uniqueIds(followingSnap.docs.map((doc) => stringValue(doc.get("followingId"))));
+  const followerIds = followers.previewIds;
+  const followingIds = following.previewIds;
   const viewerFollowingIds = new Set(uniqueIds(viewerFollowingSnap.docs.map((doc) => stringValue(doc.get("followingId")))));
   const viewerFollowerIds = new Set(uniqueIds(viewerFollowersSnap.docs.map((doc) => stringValue(doc.get("followerId")))));
   const targetNetwork = new Set([...followerIds, ...followingIds]);
@@ -115,14 +116,14 @@ export const getAndroidPublicProfileStats = onCall(async (request) => {
   const users = new Map(userDocs.map((doc) => [doc.id, publicProfileUser(doc)]));
 
   return {
-    followersCount: followerIds.length,
-    followingCount: followingIds.length,
+    followersCount: followers.count,
+    followingCount: following.count,
     followers: followerIds.slice(0, 50).map((id) => users.get(id)).filter(Boolean),
     following: followingIds.slice(0, 50).map((id) => users.get(id)).filter(Boolean),
     mutuals: mutualIds.slice(0, 3).map((id) => users.get(id)).filter(Boolean),
     mutualCount: mutualIds.length,
-    isFollowing: followerIds.includes(viewerId),
-    isFollowedBy: followingIds.includes(viewerId),
+    isFollowing: followers.includesViewer,
+    isFollowedBy: following.includesViewer,
   };
 });
 
