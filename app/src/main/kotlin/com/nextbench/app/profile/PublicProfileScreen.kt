@@ -106,6 +106,7 @@ fun PublicProfileScreen(
                 state = state,
                 viewer = viewer,
                 onSelectTab = viewModel::selectTab,
+                onRetryStats = { viewModel.retry(profileKey, username, viewer?.uid) },
                 onFollow = { viewModel.toggleFollow(viewer) },
                 onMessage = { viewModel.startChat(viewer) },
                 onDismissError = viewModel::dismissActionError,
@@ -178,6 +179,7 @@ private fun PublicProfileContent(
     state: PublicProfileUiState,
     viewer: UserData?,
     onSelectTab: (ProfileTab) -> Unit,
+    onRetryStats: () -> Unit,
     onFollow: () -> Unit,
     onMessage: () -> Unit,
     onDismissError: () -> Unit,
@@ -190,6 +192,7 @@ private fun PublicProfileContent(
     modifier: Modifier,
 ) {
     val user = state.user ?: return
+    val statsUnavailable = state.stats.followersCount == null || state.stats.followingCount == null
     var listType by remember { mutableStateOf<FollowListType?>(null) }
     LazyColumn(
         modifier = modifier.fillMaxSize().background(NbTheme.colors.surfaceBase),
@@ -200,8 +203,8 @@ private fun PublicProfileContent(
             PublicIdentity(
                 user = user,
                 state = state,
-                onFollowers = { listType = FollowListType.Followers },
-                onFollowing = { listType = FollowListType.Following },
+                onFollowers = { if (statsUnavailable) onRetryStats() else listType = FollowListType.Followers },
+                onFollowing = { if (statsUnavailable) onRetryStats() else listType = FollowListType.Following },
             )
         }
         if (viewer?.uid != user.uid) {
@@ -222,7 +225,8 @@ private fun PublicProfileContent(
                         followedBy = state.stats.isFollowedBy,
                         followBusy = state.isFollowingBusy,
                         messageBusy = state.isStartingChat,
-                        onFollow = onFollow,
+                        onFollow = if (statsUnavailable) onRetryStats else onFollow,
+                        statsUnavailable = statsUnavailable,
                         onMessage = onMessage,
                     )
                 }
@@ -338,6 +342,7 @@ private enum class FollowListType(val title: String) { Followers("Followers"), F
 private fun PublicActions(
     following: Boolean,
     followedBy: Boolean,
+    statsUnavailable: Boolean,
     followBusy: Boolean,
     messageBusy: Boolean,
     onFollow: () -> Unit,
@@ -345,7 +350,12 @@ private fun PublicActions(
 ) {
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = NbDimens.space16), horizontalArrangement = Arrangement.spacedBy(NbDimens.space8)) {
         NbButton(
-            text = if (following) "Following" else if (followedBy) "Follow back" else "Follow",
+            text = when {
+                statsUnavailable -> "Retry stats"
+                following -> "Following"
+                followedBy -> "Follow back"
+                else -> "Follow"
+            },
             onClick = onFollow,
             loading = followBusy,
             modifier = Modifier.weight(1f),

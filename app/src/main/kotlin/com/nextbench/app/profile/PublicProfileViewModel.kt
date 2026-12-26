@@ -112,7 +112,9 @@ class PublicProfileViewModel @Inject constructor(
                         isFollowingBusy = false,
                         stats = state.value.stats.copy(
                             isFollowing = following,
-                            followersCount = (state.value.stats.followersCount + if (following) 1 else -1).coerceAtLeast(0),
+                            followersCount = state.value.stats.followersCount?.let {
+                                (it + if (following) 1 else -1).coerceAtLeast(0)
+                            },
                         ),
                     )
                 },

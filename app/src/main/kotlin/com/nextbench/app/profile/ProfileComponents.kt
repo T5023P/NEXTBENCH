@@ -38,8 +38,8 @@ import com.nextbench.core.designsystem.pressScale
 
 @Composable
 internal fun ProfileStatsRow(
-    followers: Int,
-    following: Int,
+    followers: Int?,
+    following: Int?,
     listings: Int,
     posts: Int,
     onFollowers: (() -> Unit)? = null,
@@ -63,13 +63,13 @@ internal fun ProfileStatsRow(
 }
 
 @Composable
-private fun ProfileStat(value: Int, label: String, onClick: (() -> Unit)?, modifier: Modifier) {
+private fun ProfileStat(value: Int?, label: String, onClick: (() -> Unit)?, modifier: Modifier) {
     val base = modifier
         .clip(RoundedCornerShape(NbDimens.radiusSm))
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
         .padding(vertical = NbDimens.space8)
     Column(modifier = base, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(NbDimens.space2)) {
-        Text(value.coerceAtLeast(0).toString(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = NbTheme.colors.ink)
+        Text(value?.coerceAtLeast(0)?.toString() ?: "—", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = NbTheme.colors.ink)
         Text(label, style = MaterialTheme.typography.labelSmall, color = NbTheme.colors.inkMuted)
     }
 }
